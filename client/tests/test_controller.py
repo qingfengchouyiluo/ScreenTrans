@@ -38,9 +38,15 @@ class FakeCapture:
 class FakePinManager:
     def __init__(self) -> None:
         self.pinned_screenshots: list[CapturedScreenshot] = []
+        self.pinned_alternates: list[CapturedScreenshot | None] = []
 
-    def pin(self, screenshot: CapturedScreenshot) -> None:
+    def pin(
+        self,
+        screenshot: CapturedScreenshot,
+        alternate_screenshot: CapturedScreenshot | None = None,
+    ) -> None:
         self.pinned_screenshots.append(screenshot)
+        self.pinned_alternates.append(alternate_screenshot)
 
 
 class FakePreviewManager:
@@ -327,6 +333,7 @@ def test_translate_hotkey_starts_background_task_then_pins_result():
     assert translation_renderer.calls[0][0] is screenshot
     assert translation_renderer.calls[0][1].request_id == "mock_123"
     assert pin_manager.pinned_screenshots == [translation_renderer.rendered_screenshot]
+    assert pin_manager.pinned_alternates == [screenshot]
     assert state.latest_translated_screenshot is translation_renderer.rendered_screenshot
     assert state.latest_translation_request_id == "mock_123"
     assert statuses[-1] == "Translated screenshot pinned: 120 x 80 px."

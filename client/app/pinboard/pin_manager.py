@@ -9,7 +9,9 @@ from client.app.screenshot.capture import CapturedScreenshot
 class PinManager:
     def __init__(
         self,
-        window_factory: Callable[[CapturedScreenshot], object] = PinWindow,
+        window_factory: Callable[
+            [CapturedScreenshot, CapturedScreenshot | None], object
+        ] = PinWindow,
     ) -> None:
         self._window_factory = window_factory
         self._windows: list[object] = []
@@ -18,8 +20,12 @@ class PinManager:
     def windows(self) -> list[object]:
         return list(self._windows)
 
-    def pin(self, screenshot: CapturedScreenshot) -> object:
-        window = self._window_factory(screenshot)
+    def pin(
+        self,
+        screenshot: CapturedScreenshot,
+        alternate_screenshot: CapturedScreenshot | None = None,
+    ) -> object:
+        window = self._window_factory(screenshot, alternate_screenshot)
         self._windows.append(window)
         self._connect_cleanup(window)
         window.show()
@@ -35,4 +41,3 @@ class PinManager:
     def _remove_window(self, window: object) -> None:
         if window in self._windows:
             self._windows.remove(window)
-

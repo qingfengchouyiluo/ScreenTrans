@@ -11,16 +11,20 @@ class PinWindow(QWidget):
     def __init__(
         self,
         screenshot: CapturedScreenshot,
+        alternate_screenshot: CapturedScreenshot | None = None,
         title: str = "Pinned Screenshot",
-        tooltip: str = "Drag to move. Right-click or press Esc to close.",
+        tooltip: str = "Drag to move. Click to toggle image if available. Right-click or press Esc to close.",
     ) -> None:
         super().__init__()
         self.screenshot = screenshot
+        self._primary_screenshot = screenshot
+        self._alternate_screenshot = alternate_screenshot
+        self._current_screenshot = screenshot
         self._drag_start: QPoint | None = None
+        self._press_position: QPoint | None = None
+        self._did_drag = False
 
-        pixmap = QPixmap()
-        if not pixmap.loadFromData(screenshot.png_bytes, "PNG"):
-            raise ValueError("Unable to load pinned screenshot image.")
+        pixmap = self._load_pixmap(screenshot)
 
         self.setWindowTitle(title)
         self.setWindowFlags(
@@ -40,6 +44,30 @@ class PinWindow(QWidget):
         self._image_label.setScaledContents(False)
         self._image_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
 
+    @property
+    def current_screenshot(self) -> CapturedScreenshot:
+        return self._current_screenshot
+
+    def toggle_image(self) -> None:
+        if self._alternate_screenshot is None:
+            return
+
+        if self._current_screenshot is self._primary_screenshot:
+            self._set_image(self._alternate_screenshot)
+        else:
+            self._set_image(self._primary_screenshot)
+
+    def _set_image(self, screenshot: CapturedScreenshot) -> None:
+        pixmap = self._load_pixmap(screenshot)
+        self._current_screenshot = screenshot
+        self._image_label.setPixmap(pixmap)
+
+    def _load_pixmap(self, screenshot: CapturedScreenshot) -> QPixmap:
+        pixmap = QPixmap()
+        if not pixmap.loadFromData(screenshot.png_bytes, "PNG"):
+            raise ValueError("Unable to load pinned screenshot image.")
+        return pixmap
+
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.RightButton:
             self.close()
@@ -47,6 +75,8 @@ class PinWindow(QWidget):
 
         if event.button() == Qt.MouseButton.LeftButton:
             self._drag_start = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+            self._press_position = event.globalPosition().toPoint()
+            self._did_drag = False
             event.accept()
             return
 
@@ -57,12 +87,24 @@ class PinWindow(QWidget):
             super().mouseMoveEvent(event)
             return
 
-        self.move(event.globalPosition().toPoint() - self._drag_start)
+        if self._press_position is not None:
+            distance = (
+                event.globalPosition().toPoint() - self._press_position
+            ).manhattanLength()
+            if distance > 3:
+                self._did_drag = True
+
+        if self._did_drag:
+            self.move(event.globalPosition().toPoint() - self._drag_start)
         event.accept()
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
+            if not self._did_drag:
+                self.toggle_image()
             self._drag_start = None
+            self._press_position = None
+            self._did_drag = False
             event.accept()
             return
 

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import pytest
 import httpx
 
 from client.app.screenshot.capture import CapturedScreenshot, ScreenRegion
+from client.app.translation import client as client_module
 from client.app.translation.client import TranslationApiClient
 
 
@@ -117,6 +119,39 @@ def test_translation_api_client_raises_clear_error_for_connection_failure():
         assert "Start the backend and try again." in str(exc)
     else:
         raise AssertionError("Expected translation connection failure")
+
+
+def test_translation_api_client_raises_clear_error_for_translation_timeout():
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("timed out", request=request)
+
+    api_client = TranslationApiClient(
+        backend_url="http://127.0.0.1:8000/",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+        timeout_seconds=45,
+    )
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=0, y=0, width=1, height=1),
+        width=1,
+        height=1,
+        png_bytes=b"fake-png",
+    )
+
+    with pytest.raises(RuntimeError) as exc_info:
+        api_client.translate_image(
+            screenshot=screenshot,
+            target_language="en",
+            client_version="0.1.0",
+        )
+
+    message = str(exc_info.value)
+    assert "Translation request timed out after 45 seconds" in message
+    assert "backend is connected" in message
+    assert "upstream model or API may be slow" in message
+
+
+def test_translation_api_client_default_timeout_supports_slow_vision_models():
+    assert client_module.DEFAULT_TRANSLATION_TIMEOUT_SECONDS == 120.0
 
 
 def test_translation_api_client_reads_backend_health_provider():

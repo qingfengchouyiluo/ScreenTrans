@@ -8,6 +8,9 @@ import httpx
 from client.app.screenshot.capture import CapturedScreenshot
 
 
+DEFAULT_TRANSLATION_TIMEOUT_SECONDS = 120.0
+
+
 @dataclass(frozen=True)
 class TranslationBlock:
     id: str
@@ -51,9 +54,10 @@ class TranslationApiClient:
         self,
         backend_url: str,
         http_client: httpx.Client | None = None,
-        timeout_seconds: float = 20.0,
+        timeout_seconds: float = DEFAULT_TRANSLATION_TIMEOUT_SECONDS,
     ) -> None:
         self._backend_url = backend_url.rstrip("/")
+        self._timeout_seconds = float(timeout_seconds)
         self._http_client = http_client or httpx.Client(timeout=timeout_seconds)
 
     def translate_image(
@@ -79,6 +83,13 @@ class TranslationApiClient:
                     "client_version": client_version,
                 },
             )
+        except httpx.TimeoutException as exc:
+            raise RuntimeError(
+                "Translation request timed out after "
+                f"{self._format_timeout_seconds()} seconds. The backend is connected, "
+                "but the upstream model or API may be slow. Try a smaller screenshot "
+                "region or wait and retry."
+            ) from exc
         except httpx.RequestError as exc:
             raise RuntimeError(
                 f"Unable to reach translation backend at {self._backend_url}. "
@@ -113,6 +124,11 @@ class TranslationApiClient:
             )
 
         return _parse_backend_health(response.json())
+
+    def _format_timeout_seconds(self) -> str:
+        if self._timeout_seconds.is_integer():
+            return str(int(self._timeout_seconds))
+        return str(self._timeout_seconds)
 
 
 def _parse_translation_result(payload: dict) -> TranslationResult:

@@ -24,7 +24,11 @@ class ManualSelectionSession(Protocol):
 
 
 class ScreenshotPinManager(Protocol):
-    def pin(self, screenshot: CapturedScreenshot) -> object: ...
+    def pin(
+        self,
+        screenshot: CapturedScreenshot,
+        alternate_screenshot: CapturedScreenshot | None = None,
+    ) -> object: ...
 
 
 class ScreenshotPreviewManager(Protocol):
@@ -210,7 +214,10 @@ class ClientController:
 
         try:
             translated_screenshot = self._translation_renderer.render(screenshot, result)
-            self._pin_manager.pin(translated_screenshot)
+            self._pin_manager.pin(
+                translated_screenshot,
+                alternate_screenshot=screenshot,
+            )
         except Exception as exc:
             logger.exception("Translated screenshot rendering failed")
             self._set_status("Translated screenshot rendering failed.")

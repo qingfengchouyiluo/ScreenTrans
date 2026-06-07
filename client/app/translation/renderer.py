@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
+from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
 from typing import Protocol
@@ -8,6 +10,9 @@ from PIL import Image, ImageDraw, ImageFont
 
 from client.app.screenshot.capture import CapturedScreenshot
 from client.app.translation.client import TranslationResult
+
+
+_OVERLAY_PADDING = 2
 
 
 class TranslationRenderer(Protocol):
@@ -27,20 +32,28 @@ class TranslationOverlayRenderer:
         image = Image.open(BytesIO(screenshot.png_bytes)).convert("RGB")
         draw = ImageDraw.Draw(image)
 
-        for block in result.blocks:
-            x, y, width, height = _clip_bbox(block.bbox, image.width, image.height)
-            if width <= 0 or height <= 0:
-                continue
-
-            draw.rectangle(
-                [x, y, x + width - 1, y + height - 1],
-                fill=(255, 255, 245),
+        for item in _build_render_plan(image, result):
+            _fill_overlay_region(
+                image,
+                item.x,
+                item.y,
+                item.width,
+                item.height,
+                item.background,
             )
-            font = _fit_font(block.translated_text, width, height)
-            text_x = x + 4
-            text_y = y + max(2, (height - _text_height(font)) // 2)
-            safe_text = _safe_text(block.translated_text, font)
-            draw.text((text_x, text_y), safe_text, fill=(20, 24, 32), font=font)
+            text_x = item.x + item.layout.margin
+            text_y = item.y + max(
+                item.layout.margin,
+                (item.height - item.layout.total_height) // 2,
+            )
+            for line in item.layout.lines:
+                draw.text(
+                    (text_x, text_y),
+                    line,
+                    fill=item.text_color,
+                    font=item.layout.font,
+                )
+                text_y += item.layout.line_height
 
         output = BytesIO()
         image.save(output, format="PNG")
@@ -62,17 +75,201 @@ def _clip_bbox(bbox: list[int], image_width: int, image_height: int) -> tuple[in
     return x, y, right - x, bottom - y
 
 
-def _fit_font(text: str, width: int, height: int) -> ImageFont.ImageFont:
-    max_size = max(10, min(28, height - 4))
-    min_size = 8
+def _pad_bbox(
+    x: int,
+    y: int,
+    width: int,
+    height: int,
+    image_width: int,
+    image_height: int,
+    padding: int,
+) -> tuple[int, int, int, int]:
+    padded_x = max(0, x - padding)
+    padded_y = max(0, y - padding)
+    padded_right = min(image_width, x + width + padding)
+    padded_bottom = min(image_height, y + height + padding)
+    return padded_x, padded_y, padded_right - padded_x, padded_bottom - padded_y
+
+
+@dataclass(frozen=True)
+class _PreparedBlock:
+    text: str
+    x: int
+    y: int
+    width: int
+    height: int
+    background: tuple[int, int, int]
+
+
+@dataclass(frozen=True)
+class _RenderPlanItem:
+    x: int
+    y: int
+    width: int
+    height: int
+    background: tuple[int, int, int]
+    text_color: tuple[int, int, int]
+    layout: "_TextLayout"
+
+
+class _TextLayout:
+    def __init__(
+        self,
+        font: ImageFont.ImageFont,
+        font_size: int,
+        lines: list[str],
+        line_height: int,
+        margin: int,
+    ) -> None:
+        self.font = font
+        self.font_size = font_size
+        self.lines = lines
+        self.line_height = line_height
+        self.margin = margin
+
+    @property
+    def total_height(self) -> int:
+        return len(self.lines) * self.line_height
+
+
+def _build_render_plan(
+    image: Image.Image,
+    result: TranslationResult,
+) -> list[_RenderPlanItem]:
+    prepared_blocks: list[_PreparedBlock] = []
+    for block in result.blocks:
+        x, y, width, height = _clip_bbox(block.bbox, image.width, image.height)
+        if width <= 0 or height <= 0:
+            continue
+
+        x, y, width, height = _pad_bbox(
+            x,
+            y,
+            width,
+            height,
+            image.width,
+            image.height,
+            _OVERLAY_PADDING,
+        )
+        prepared_blocks.append(
+            _PreparedBlock(
+                text=block.translated_text,
+                x=x,
+                y=y,
+                width=width,
+                height=height,
+                background=_sample_background_color(image, x, y, width, height),
+            )
+        )
+
+    prepared_blocks.sort(key=lambda block: (block.y, block.x))
+    body_font_size = _choose_body_font_size(prepared_blocks)
+    plan: list[_RenderPlanItem] = []
+    for index, block in enumerate(prepared_blocks):
+        max_height = _max_expanded_block_height(prepared_blocks, index, image.height)
+        layout = _fit_text_layout(
+            block.text,
+            block.width,
+            max_height,
+            body_font_size,
+        )
+        item_height = max(
+            block.height,
+            min(max_height, layout.total_height + layout.margin * 2),
+        )
+        plan.append(
+            _RenderPlanItem(
+                x=block.x,
+                y=block.y,
+                width=block.width,
+                height=item_height,
+                background=block.background,
+                text_color=_contrast_text_color(block.background),
+                layout=layout,
+            )
+        )
+    return plan
+
+
+def _choose_body_font_size(blocks: list[_PreparedBlock]) -> int:
+    if not blocks:
+        return 16
+
+    heights = sorted(block.height for block in blocks)
+    middle = len(heights) // 2
+    if len(heights) % 2 == 0:
+        median_height = (heights[middle - 1] + heights[middle]) / 2
+    else:
+        median_height = float(heights[middle])
+
+    return max(12, min(18, round(median_height / 4)))
+
+
+def _max_expanded_block_height(
+    blocks: list[_PreparedBlock],
+    index: int,
+    image_height: int,
+) -> int:
+    block = blocks[index]
+    image_limit = max(block.height, image_height - block.y)
+    next_top = image_height
+    for next_block in blocks[index + 1 :]:
+        if _horizontally_overlaps(block, next_block):
+            next_top = next_block.y
+            break
+
+    gap_limit = max(block.height, next_top - block.y - 4)
+    expansion_limit = max(block.height, block.height * 3)
+    return min(image_limit, gap_limit, expansion_limit)
+
+
+def _horizontally_overlaps(left: _PreparedBlock, right: _PreparedBlock) -> bool:
+    left_end = left.x + left.width
+    right_end = right.x + right.width
+    overlap = max(0, min(left_end, right_end) - max(left.x, right.x))
+    return overlap >= min(left.width, right.width) * 0.25
+
+
+def _fit_text_layout(
+    text: str,
+    width: int,
+    height: int,
+    preferred_font_size: int,
+) -> _TextLayout:
+    margin = _text_margin(width, height)
+    content_width = max(1, width - margin * 2)
+    content_height = max(1, height - margin * 2)
+    max_size = max(10, min(preferred_font_size + 2, height - margin * 2))
+    min_size = _minimum_font_size(width, height, preferred_font_size)
 
     for size in range(max_size, min_size - 1, -1):
         font = _load_font(size)
-        text_width = _text_width(text, font)
-        if text_width <= max(1, width - 8):
-            return font
+        lines = _wrap_text(text, font, content_width)
+        line_height = _line_height(font, size)
+        if lines and len(lines) * line_height <= content_height:
+            return _TextLayout(font, size, lines, line_height, margin)
 
-    return _load_font(min_size)
+    font = _load_font(min_size)
+    line_height = _line_height(font, min_size)
+    lines = _truncate_lines(
+        _wrap_text(text, font, content_width),
+        font,
+        content_width,
+        max(1, content_height // line_height),
+    )
+    return _TextLayout(font, min_size, lines, line_height, margin)
+
+
+def _minimum_font_size(width: int, height: int, preferred_font_size: int) -> int:
+    if width >= 160 and height >= 24:
+        return max(12, preferred_font_size - 2)
+    return 8
+
+
+def _text_margin(width: int, height: int) -> int:
+    if width < 24 or height < 18:
+        return 2
+    return 4
 
 
 def _load_font(size: int) -> ImageFont.ImageFont:
@@ -93,8 +290,13 @@ def _font_candidates() -> list[Path]:
     windows_fonts = Path("C:/Windows/Fonts")
     return [
         windows_fonts / "msyh.ttc",
+        windows_fonts / "msyhbd.ttc",
         windows_fonts / "simhei.ttf",
         windows_fonts / "simsun.ttc",
+        windows_fonts / "YuGothM.ttc",
+        windows_fonts / "meiryo.ttc",
+        windows_fonts / "malgun.ttf",
+        windows_fonts / "gulim.ttc",
         windows_fonts / "arial.ttf",
     ]
 
@@ -104,9 +306,9 @@ def _text_width(text: str, font: ImageFont.ImageFont) -> int:
     return bbox[2] - bbox[0]
 
 
-def _text_height(font: ImageFont.ImageFont) -> int:
+def _line_height(font: ImageFont.ImageFont, font_size: int) -> int:
     bbox = font.getbbox("Ag")
-    return bbox[3] - bbox[1]
+    return max(1, bbox[3] - bbox[1] + 4, round(font_size * 1.35))
 
 
 def _safe_text(text: str, font: ImageFont.ImageFont) -> str:
@@ -116,3 +318,218 @@ def _safe_text(text: str, font: ImageFont.ImageFont) -> str:
     except UnicodeEncodeError:
         return text.encode("ascii", errors="replace").decode("ascii")
 
+
+def _wrap_text(text: str, font: ImageFont.ImageFont, max_width: int) -> list[str]:
+    safe_text = _safe_text(text.strip(), font)
+    if not safe_text:
+        return []
+
+    lines: list[str] = []
+    for paragraph in safe_text.splitlines():
+        lines.extend(_wrap_paragraph(paragraph, font, max_width))
+    return lines
+
+
+def _wrap_paragraph(
+    paragraph: str,
+    font: ImageFont.ImageFont,
+    max_width: int,
+) -> list[str]:
+    if not paragraph:
+        return []
+
+    if " " in paragraph:
+        return _wrap_words(paragraph.split(), font, max_width)
+
+    return _wrap_characters(paragraph, font, max_width)
+
+
+def _wrap_words(
+    words: list[str],
+    font: ImageFont.ImageFont,
+    max_width: int,
+) -> list[str]:
+    lines: list[str] = []
+    current = ""
+    for word in words:
+        candidate = word if not current else f"{current} {word}"
+        if _text_width(candidate, font) <= max_width:
+            current = candidate
+            continue
+
+        if current:
+            lines.append(current)
+        if _text_width(word, font) <= max_width:
+            current = word
+        else:
+            split_word = _wrap_characters(word, font, max_width)
+            lines.extend(split_word[:-1])
+            current = split_word[-1] if split_word else ""
+
+    if current:
+        lines.append(current)
+    return lines
+
+
+def _wrap_characters(
+    text: str,
+    font: ImageFont.ImageFont,
+    max_width: int,
+) -> list[str]:
+    lines: list[str] = []
+    current = ""
+    for char in text:
+        candidate = current + char
+        if _text_width(candidate, font) <= max_width:
+            current = candidate
+            continue
+
+        if current:
+            lines.append(current)
+        current = char
+
+    if current:
+        lines.append(current)
+    return lines
+
+
+def _truncate_lines(
+    lines: list[str],
+    font: ImageFont.ImageFont,
+    max_width: int,
+    max_lines: int,
+) -> list[str]:
+    if len(lines) <= max_lines:
+        return lines
+
+    visible = lines[:max_lines]
+    if not visible:
+        return []
+
+    visible[-1] = _ellipsize(visible[-1], font, max_width)
+    return visible
+
+
+def _ellipsize(text: str, font: ImageFont.ImageFont, max_width: int) -> str:
+    ellipsis = "..."
+    if _text_width(text, font) <= max_width:
+        return text
+
+    while text and _text_width(text + ellipsis, font) > max_width:
+        text = text[:-1]
+
+    return text + ellipsis if text else ellipsis
+
+
+def _sample_background_color(
+    image: Image.Image,
+    x: int,
+    y: int,
+    width: int,
+    height: int,
+) -> tuple[int, int, int]:
+    margin = 2
+    left = max(0, x - margin)
+    top = max(0, y - margin)
+    right = min(image.width, x + width + margin)
+    bottom = min(image.height, y + height + margin)
+    outside_samples: list[tuple[int, int, int]] = []
+    inside_samples: list[tuple[int, int, int]] = []
+
+    for sample_y in range(top, bottom):
+        for sample_x in range(left, right):
+            inside_bbox = x <= sample_x < x + width and y <= sample_y < y + height
+            pixel = image.getpixel((sample_x, sample_y))
+            sample = (int(pixel[0]), int(pixel[1]), int(pixel[2]))
+            if inside_bbox:
+                inside_samples.append(sample)
+            else:
+                outside_samples.append(sample)
+
+    samples = outside_samples or inside_samples
+    if not samples:
+        return (255, 255, 245)
+
+    return (
+        _median_channel(pixel[0] for pixel in samples),
+        _median_channel(pixel[1] for pixel in samples),
+        _median_channel(pixel[2] for pixel in samples),
+    )
+
+
+def _median_channel(values: Iterable[int]) -> int:
+    sorted_values = sorted(int(value) for value in values)
+    return sorted_values[len(sorted_values) // 2]
+
+
+def _fill_overlay_region(
+    image: Image.Image,
+    x: int,
+    y: int,
+    width: int,
+    height: int,
+    background: tuple[int, int, int],
+) -> None:
+    if width <= 0 or height <= 0:
+        return
+
+    _blend_outer_overlay_edge(image, x, y, width, height, background)
+    for offset_y in range(height):
+        for offset_x in range(width):
+            image.putpixel((x + offset_x, y + offset_y), background)
+
+
+def _blend_outer_overlay_edge(
+    image: Image.Image,
+    x: int,
+    y: int,
+    width: int,
+    height: int,
+    background: tuple[int, int, int],
+) -> None:
+    alpha = 0.35
+    left = max(0, x - 1)
+    top = max(0, y - 1)
+    right = min(image.width, x + width + 1)
+    bottom = min(image.height, y + height + 1)
+
+    for sample_y in range(top, bottom):
+        for sample_x in range(left, right):
+            inside_bbox = x <= sample_x < x + width and y <= sample_y < y + height
+            if inside_bbox:
+                continue
+
+            near_edge = (
+                x - 1 <= sample_x <= x + width
+                and y - 1 <= sample_y <= y + height
+            )
+            if not near_edge:
+                continue
+
+            original = image.getpixel((sample_x, sample_y))
+            blended = _blend_color(
+                (int(original[0]), int(original[1]), int(original[2])),
+                background,
+                alpha,
+            )
+            image.putpixel((sample_x, sample_y), blended)
+
+
+def _blend_color(
+    original: tuple[int, int, int],
+    fill: tuple[int, int, int],
+    alpha: float,
+) -> tuple[int, int, int]:
+    return (
+        round(original[0] * (1 - alpha) + fill[0] * alpha),
+        round(original[1] * (1 - alpha) + fill[1] * alpha),
+        round(original[2] * (1 - alpha) + fill[2] * alpha),
+    )
+
+
+def _contrast_text_color(background: tuple[int, int, int]) -> tuple[int, int, int]:
+    red, green, blue = background
+    luminance = 0.299 * red + 0.587 * green + 0.114 * blue
+    if luminance < 140:
+        return (245, 247, 250)
+    return (20, 24, 32)
