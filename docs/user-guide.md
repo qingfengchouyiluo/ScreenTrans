@@ -7,10 +7,11 @@ Current stage:
 - The desktop client can start and show a basic window.
 - The desktop client listens for `F1`, `F2`, and `F3`.
 - `F1` opens manual screenshot selection.
-- `F2` and `F3` still show placeholder actions only.
+- `F2` pins the latest screenshot as a frameless always-on-top window.
+- `F3` still shows a placeholder action only.
 - Triggered actions are shown in the client window status area and event log.
 - The backend can start and respond to `/health`.
-- Pinning and translation are not available yet.
+- Translation is not available yet.
 
 ## Manual Hotkey Check
 
@@ -35,3 +36,15 @@ Current stage:
 7. Press `Esc` while the selection overlay is visible.
 8. Confirm the client event log shows `Screenshot selection cancelled.`
 9. Quit the app from the tray menu to release the hotkeys.
+
+## Manual Pin Check
+
+1. Start the client with `.\scripts\run-client.ps1`.
+2. Press `F2` before taking a screenshot.
+3. Confirm the client event log shows `No screenshot available to pin. Press F1 first.`
+4. Press `F1`.
+5. Drag a rectangle and release the mouse.
+6. Press `F2`.
+7. Confirm a frameless pinned screenshot window appears on top of other windows.
+8. Drag the pinned screenshot with the left mouse button.
+9. Right-click the pinned screenshot, or focus it and press `Esc`, to close it.

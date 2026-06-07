@@ -1,0 +1,38 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from client.app.pinboard.pin_window import PinWindow
+from client.app.screenshot.capture import CapturedScreenshot
+
+
+class PinManager:
+    def __init__(
+        self,
+        window_factory: Callable[[CapturedScreenshot], object] = PinWindow,
+    ) -> None:
+        self._window_factory = window_factory
+        self._windows: list[object] = []
+
+    @property
+    def windows(self) -> list[object]:
+        return list(self._windows)
+
+    def pin(self, screenshot: CapturedScreenshot) -> object:
+        window = self._window_factory(screenshot)
+        self._windows.append(window)
+        self._connect_cleanup(window)
+        window.show()
+        window.raise_()
+        window.activateWindow()
+        return window
+
+    def _connect_cleanup(self, window: object) -> None:
+        destroyed = getattr(window, "destroyed", None)
+        if destroyed is not None:
+            destroyed.connect(lambda *args, pinned=window: self._remove_window(pinned))
+
+    def _remove_window(self, window: object) -> None:
+        if window in self._windows:
+            self._windows.remove(window)
+

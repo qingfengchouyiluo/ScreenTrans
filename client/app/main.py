@@ -7,6 +7,7 @@ import sys
 from client.app.config import load_config
 from client.app.controller import ClientController
 from client.app.hotkeys import HotkeyRegistry
+from client.app.pinboard.pin_manager import PinManager
 from client.app.screenshot.capture import MssScreenCapture
 from client.app.screenshot.selector import QtManualSelectionSession
 from client.app.state import ClientState
@@ -60,6 +61,7 @@ def run_app() -> int:
         status_sink=window.set_status_message,
         selection_factory=QtManualSelectionSession,
         screen_capture=MssScreenCapture(),
+        pin_manager=PinManager(),
     )
     bridge = HotkeyBridge()
     bridge.action_received.connect(controller.handle_hotkey_action)
