@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
@@ -8,6 +10,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMenu,
     QPushButton,
+    QTextEdit,
     QStyle,
     QSystemTrayIcon,
     QVBoxLayout,
@@ -15,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from client.app.config import ClientConfig
+from client.app.hotkeys import HotkeyAction, describe_hotkey_action
 
 
 class ClientMainWindow(QMainWindow):
@@ -24,23 +28,37 @@ class ClientMainWindow(QMainWindow):
         self.setWindowTitle(config.app_name)
         self.setMinimumSize(420, 220)
 
-        status_label = QLabel(
-            "Stage 1 skeleton is running.\n"
+        self.status_label = QLabel(
+            "Stage 2 hotkey listener is running.\n"
             f"Backend: {config.backend_url}\n"
             f"Target language: {config.target_language}"
         )
-        status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        self.event_log = QTextEdit()
+        self.event_log.setReadOnly(True)
+        self.event_log.setMinimumHeight(96)
 
         close_button = QPushButton("Hide")
         close_button.clicked.connect(self.hide)
 
         layout = QVBoxLayout()
-        layout.addWidget(status_label)
+        layout.addWidget(self.status_label)
+        layout.addWidget(self.event_log)
         layout.addWidget(close_button)
 
         central = QWidget()
         central.setLayout(layout)
         self.setCentralWidget(central)
+
+    def record_hotkey_action(self, action: HotkeyAction) -> None:
+        message = describe_hotkey_action(action)
+        self.status_label.setText(message)
+        self.record_system_message(message)
+
+    def record_system_message(self, message: str) -> None:
+        timestamp = datetime.now().strftime("%H:%M:%S")
+        self.event_log.append(f"[{timestamp}] {message}")
 
 
 def create_tray_icon(
@@ -64,4 +82,3 @@ def create_tray_icon(
     menu.addAction(quit_action)
     tray.setContextMenu(menu)
     return tray
-
