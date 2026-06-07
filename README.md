@@ -73,6 +73,22 @@ Supported backend providers:
 
 OpenAI-compatible provider configuration:
 
+For normal use, save the OpenAI-compatible provider config once:
+
+```powershell
+.\scripts\configure-openai-compatible.ps1
+```
+
+After that, start the backend normally:
+
+```powershell
+.\scripts\run-server.ps1
+```
+
+The configuration is saved to `scripts\server.local.ps1`, which is ignored by Git.
+
+Temporary one-window configuration is also supported:
+
 ```powershell
 $env:TRANSLATION_PROVIDER = "openai_compatible"
 $env:OPENAI_COMPATIBLE_BASE_URL = "http://127.0.0.1:8317/v1"

@@ -10,5 +10,5 @@ build/
 .env
 server/.env
 client/.env
+scripts/server.local.ps1
 *.log
-
