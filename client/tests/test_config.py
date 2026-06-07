@@ -4,6 +4,11 @@ from client.app import config as config_module
 from client.app.config import load_config
 from client.app.hotkeys import HotkeyMap
 from client.app.settings.store import save_user_settings
+from client.app.translation.history import (
+    TranslationHistoryEntry,
+    default_history_path,
+    save_translation_history,
+)
 
 
 def test_load_config_uses_defaults(tmp_path):
@@ -50,6 +55,30 @@ def test_load_config_reads_hotkey_settings(tmp_path):
     config = load_config(settings_path)
 
     assert config.hotkeys == HotkeyMap(capture="F5", pin="F6", translate="F7")
+
+
+def test_load_config_reads_translation_history_file(tmp_path):
+    settings_path = tmp_path / "settings.json"
+    history_path = default_history_path(settings_path)
+    save_translation_history(
+        history_path,
+        [
+            TranslationHistoryEntry(
+                created_at="2026-06-08T09:30:00+00:00",
+                target_language="zh-CN",
+                request_id="request_1",
+                image_width=120,
+                image_height=80,
+                block_count=1,
+                summary="译文摘要",
+            )
+        ],
+    )
+
+    config = load_config(settings_path)
+
+    assert config.translation_history_path == history_path
+    assert config.translation_history[0].request_id == "request_1"
 
 
 def test_load_config_falls_back_for_invalid_hotkey_settings(tmp_path):

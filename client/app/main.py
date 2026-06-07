@@ -23,6 +23,7 @@ from client.app.screenshot.selector import QtManualSelectionSession
 from client.app.single_instance import SingleInstanceLock
 from client.app.state import ClientState
 from client.app.translation.client import TranslationApiClient
+from client.app.translation.history import append_translation_history
 from client.app.translation.renderer import TranslationOverlayRenderer
 from client.app.translation.worker import QtTranslationTaskRunner
 from client.app.ui.tray import ClientMainWindow, create_tray_icon, load_screentrans_icon
@@ -87,6 +88,22 @@ def run_app() -> int:
     if not app_icon.isNull():
         window.setWindowIcon(app_icon)
     translation_client = TranslationApiClient(config.backend_url)
+
+    def handle_translation_result(result) -> None:
+        window.set_last_request_id(result.request_id)
+        try:
+            entries = append_translation_history(
+                config.translation_history_path,
+                result,
+            )
+        except Exception as exc:
+            logger.exception("Unable to save translation history")
+            window.record_system_message(f"保存翻译记录失败：{exc}")
+            return
+
+        window.set_translation_history(entries)
+        window.record_system_message("已保存最近翻译记录。")
+
     controller = ClientController(
         state=state,
         message_sink=window.record_system_message,
@@ -100,9 +117,7 @@ def run_app() -> int:
         translation_task_runner=QtTranslationTaskRunner(),
         target_language=config.target_language,
         client_version=config.app_version,
-        translation_result_sink=lambda result: window.set_last_request_id(
-            result.request_id
-        ),
+        translation_result_sink=handle_translation_result,
     )
 
     def handle_target_language_changed(target_language: str) -> None:

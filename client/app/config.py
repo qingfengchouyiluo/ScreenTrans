@@ -9,6 +9,11 @@ from client.app.settings.defaults import DEFAULT_BACKEND_URL, DEFAULT_TARGET_LAN
 from client.app.settings.store import default_settings_path, load_user_settings
 from client.app.settings.store import save_user_settings
 from client.app.hotkeys import HotkeyMap, normalize_function_hotkey
+from client.app.translation.history import (
+    TranslationHistoryEntry,
+    default_history_path,
+    load_translation_history,
+)
 from shared.local_server_config import (
     LocalServerConfig,
     default_local_server_config_path,
@@ -35,11 +40,14 @@ class ClientConfig:
     local_server_config: LocalServerConfig
     help_readme_path: Path
     hotkeys: HotkeyMap = field(default_factory=HotkeyMap)
+    translation_history_path: Path = field(default_factory=Path)
+    translation_history: list[TranslationHistoryEntry] = field(default_factory=list)
 
 
 def load_config(settings_path: Path | None = None) -> ClientConfig:
     resolved_settings_path = settings_path or default_settings_path()
     local_config_path = default_local_server_config_path()
+    history_path = default_history_path(resolved_settings_path)
     stored = load_user_settings(resolved_settings_path)
     target_language = normalize_target_language(
         os.getenv(
@@ -61,6 +69,8 @@ def load_config(settings_path: Path | None = None) -> ClientConfig:
         local_server_config=load_local_server_config(local_config_path),
         help_readme_path=default_help_readme_path(local_config_path),
         hotkeys=normalize_hotkey_map(stored.get("hotkeys", {})),
+        translation_history_path=history_path,
+        translation_history=load_translation_history(history_path),
     )
 
 

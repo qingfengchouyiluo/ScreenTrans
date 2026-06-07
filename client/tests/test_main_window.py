@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QApplication, QCheckBox, QGroupBox, QLineEdit, QPu
 from client.app.config import ClientConfig
 from client.app.hotkeys import HotkeyMap
 from client.app.translation.client import BackendHealth
+from client.app.translation.history import TranslationHistoryEntry
 from client.app.ui.tray import ClientMainWindow, create_tray_icon, load_screentrans_icon
 from shared.local_server_config import LocalServerConfig
 
@@ -168,6 +169,59 @@ def test_main_window_restores_default_hotkeys_and_emits_save_signal(tmp_path):
         app.processEvents()
 
 
+def test_main_window_shows_recent_translation_history_and_copies_latest_summary(
+    tmp_path,
+):
+    app = QApplication.instance() or QApplication([])
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.1.0",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=Path(tmp_path / "server.local.ps1"),
+        local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
+        translation_history=[
+            TranslationHistoryEntry(
+                created_at="2026-06-08T09:30:00+00:00",
+                target_language="zh-CN",
+                request_id="request_latest",
+                image_width=120,
+                image_height=80,
+                block_count=2,
+                summary="最新译文摘要",
+            ),
+            TranslationHistoryEntry(
+                created_at="2026-06-08T09:00:00+00:00",
+                target_language="ja",
+                request_id="request_old",
+                image_width=90,
+                image_height=40,
+                block_count=1,
+                summary="旧译文摘要",
+            ),
+        ],
+    )
+    window = ClientMainWindow(config)
+
+    try:
+        history_text = window.translation_history_view.toPlainText()
+
+        assert "request_latest" in history_text
+        assert "120 x 80" in history_text
+        assert "最新译文摘要" in history_text
+        assert "request_old" in history_text
+
+        window.copy_latest_translation_button.click()
+
+        assert QApplication.clipboard().text() == "最新译文摘要"
+        assert "已复制最近译文摘要" in window.event_log.toPlainText()
+    finally:
+        window.close()
+        app.processEvents()
+
+
 def test_main_window_uses_chinese_interface_text(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
@@ -193,10 +247,12 @@ def test_main_window_uses_chinese_interface_text(tmp_path):
         assert window.windowTitle() == "ScreenTrans"
         assert "API 配置" in group_titles
         assert "热键设置" in group_titles
+        assert "最近翻译记录" in group_titles
         assert "首次使用提示" in group_titles
         assert {
             "保存热键",
             "恢复默认热键",
+            "复制最近译文",
             "保存 API 配置",
             "测试后端",
             "复制配置路径",

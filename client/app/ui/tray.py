@@ -33,6 +33,7 @@ from client.app.hotkeys import (
     describe_hotkey_action,
 )
 from client.app.translation.client import BackendHealth
+from client.app.translation.history import TranslationHistoryEntry
 from shared.local_server_config import LocalServerConfig
 
 
@@ -205,6 +206,21 @@ class ClientMainWindow(QMainWindow):
         )
         backend_status_layout.addRow("请求 ID", self.request_id_label)
 
+        self._translation_history: list[TranslationHistoryEntry] = []
+        self.translation_history_view = QTextEdit()
+        self.translation_history_view.setReadOnly(True)
+        self.translation_history_view.setMinimumHeight(72)
+        self.copy_latest_translation_button = QPushButton("复制最近译文")
+        self.copy_latest_translation_button.clicked.connect(
+            self._copy_latest_translation_clicked
+        )
+        history_layout = QVBoxLayout()
+        history_layout.addWidget(self.translation_history_view)
+        history_layout.addWidget(self.copy_latest_translation_button)
+        history_group = QGroupBox("最近翻译记录")
+        history_group.setLayout(history_layout)
+        self.set_translation_history(config.translation_history)
+
         self.event_log = QTextEdit()
         self.event_log.setReadOnly(True)
         self.event_log.setMinimumHeight(96)
@@ -220,6 +236,7 @@ class ClientMainWindow(QMainWindow):
         layout.addWidget(api_group)
         layout.addWidget(help_group)
         layout.addLayout(backend_status_layout)
+        layout.addWidget(history_group)
         layout.addWidget(self.event_log)
         layout.addWidget(close_button)
 
@@ -302,6 +319,23 @@ class ClientMainWindow(QMainWindow):
     def set_last_request_id(self, request_id: str) -> None:
         self.request_id_label.setText(request_id)
 
+    def set_translation_history(
+        self,
+        entries: list[TranslationHistoryEntry],
+    ) -> None:
+        self._translation_history = list(entries[:10])
+        if not self._translation_history:
+            self.translation_history_view.setPlainText("暂无翻译记录。")
+            self.copy_latest_translation_button.setEnabled(False)
+            return
+
+        lines = [
+            _format_translation_history_entry(entry)
+            for entry in self._translation_history
+        ]
+        self.translation_history_view.setPlainText("\n".join(lines))
+        self.copy_latest_translation_button.setEnabled(True)
+
     def record_system_message(self, message: str) -> None:
         timestamp = datetime.now().strftime("%H:%M:%S")
         self.event_log.append(f"[{timestamp}] {message}")
@@ -355,6 +389,13 @@ class ClientMainWindow(QMainWindow):
 
     def _open_readme_clicked(self) -> None:
         self.readme_open_requested.emit(self.config.help_readme_path)
+
+    def _copy_latest_translation_clicked(self) -> None:
+        if not self._translation_history:
+            return
+
+        QApplication.clipboard().setText(self._translation_history[0].summary)
+        self.record_system_message("已复制最近译文摘要。")
 
     def _set_setup_status_from_backend(
         self,
@@ -412,3 +453,12 @@ def create_tray_icon(
     menu.addAction(quit_action)
     tray.setContextMenu(menu)
     return tray
+
+
+def _format_translation_history_entry(entry: TranslationHistoryEntry) -> str:
+    summary = entry.summary.replace("\n", " ").strip()
+    return (
+        f"{entry.created_at} | {entry.target_language} | {entry.request_id} | "
+        f"{entry.image_width} x {entry.image_height} | "
+        f"{entry.block_count} 个文本块 | {summary}"
+    )
