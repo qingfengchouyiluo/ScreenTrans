@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from client.app.controller import ClientController
 from client.app.hotkeys import HotkeyAction
 from client.app.screenshot.capture import CapturedScreenshot, ScreenRegion
@@ -89,6 +91,46 @@ class FakeTranslationClient:
         )
 
 
+class QueuedTranslationTaskRunner:
+    def __init__(self) -> None:
+        self.jobs: list[
+            tuple[
+                Callable[[], TranslationResult],
+                Callable[[TranslationResult], None],
+                Callable[[Exception], None],
+            ]
+        ] = []
+
+    def start(
+        self,
+        job: Callable[[], TranslationResult],
+        on_success: Callable[[TranslationResult], None],
+        on_error: Callable[[Exception], None],
+    ) -> None:
+        self.jobs.append((job, on_success, on_error))
+
+    def complete_next(self) -> None:
+        job, on_success, _on_error = self.jobs.pop(0)
+        on_success(job())
+
+    def fail_next(self, exc: Exception) -> None:
+        _job, _on_success, on_error = self.jobs.pop(0)
+        on_error(exc)
+
+
+class ImmediateTranslationTaskRunner:
+    def start(
+        self,
+        job: Callable[[], TranslationResult],
+        on_success: Callable[[TranslationResult], None],
+        on_error: Callable[[Exception], None],
+    ) -> None:
+        try:
+            on_success(job())
+        except Exception as exc:
+            on_error(exc)
+
+
 def create_controller(
     state: ClientState,
     messages: list[str],
@@ -98,6 +140,9 @@ def create_controller(
     pin_manager: FakePinManager | None = None,
     translation_client: FakeTranslationClient | None = None,
     translation_renderer: FakeTranslationRenderer | None = None,
+    translation_task_runner: QueuedTranslationTaskRunner
+    | ImmediateTranslationTaskRunner
+    | None = None,
     target_language: str = "zh-CN",
     client_version: str = "0.1.0",
 ) -> ClientController:
@@ -110,6 +155,8 @@ def create_controller(
         pin_manager=pin_manager or FakePinManager(),
         translation_client=translation_client or FakeTranslationClient(),
         translation_renderer=translation_renderer or FakeTranslationRenderer(),
+        translation_task_runner=translation_task_runner
+        or ImmediateTranslationTaskRunner(),
         target_language=target_language,
         client_version=client_version,
     )
@@ -221,7 +268,7 @@ def test_translate_hotkey_without_screenshot_prompts_for_capture_first():
     assert messages[-1] == "No screenshot available to translate. Press F1 first."
 
 
-def test_translate_hotkey_uploads_latest_screenshot_and_logs_blocks():
+def test_translate_hotkey_starts_background_task_then_pins_result():
     screenshot = CapturedScreenshot(
         region=ScreenRegion(x=1, y=2, width=120, height=80),
         width=120,
@@ -234,6 +281,7 @@ def test_translate_hotkey_uploads_latest_screenshot_and_logs_blocks():
     pin_manager = FakePinManager()
     translation_client = FakeTranslationClient()
     translation_renderer = FakeTranslationRenderer()
+    translation_task_runner = QueuedTranslationTaskRunner()
     controller = create_controller(
         state=state,
         messages=messages,
@@ -241,11 +289,21 @@ def test_translate_hotkey_uploads_latest_screenshot_and_logs_blocks():
         pin_manager=pin_manager,
         translation_client=translation_client,
         translation_renderer=translation_renderer,
+        translation_task_runner=translation_task_runner,
         target_language="zh-CN",
         client_version="0.1.0",
     )
 
     controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+
+    assert translation_client.calls == []
+    assert translation_renderer.calls == []
+    assert pin_manager.pinned_screenshots == []
+    assert len(translation_task_runner.jobs) == 1
+    assert statuses[-1] == "正在翻译..."
+    assert messages[-1] == "正在翻译..."
+
+    translation_task_runner.complete_next()
 
     assert translation_client.calls == [(screenshot, "zh-CN", "0.1.0")]
     assert translation_renderer.calls[0][0] is screenshot
@@ -260,3 +318,64 @@ def test_translate_hotkey_uploads_latest_screenshot_and_logs_blocks():
         "Translated screenshot pinned: 120 x 80 px.",
         "Translation request completed.",
     ]
+
+
+def test_translate_hotkey_rejects_duplicate_request_while_running():
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=1, y=2, width=120, height=80),
+        width=120,
+        height=80,
+        png_bytes=b"png",
+    )
+    state = ClientState(latest_screenshot=screenshot)
+    messages: list[str] = []
+    statuses: list[str] = []
+    translation_task_runner = QueuedTranslationTaskRunner()
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        statuses=statuses,
+        translation_task_runner=translation_task_runner,
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+
+    assert len(translation_task_runner.jobs) == 1
+    assert statuses[-1] == "Translation is already running."
+    assert messages[-1] == "Translation is already running."
+
+
+def test_translate_hotkey_logs_background_task_failure():
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=1, y=2, width=120, height=80),
+        width=120,
+        height=80,
+        png_bytes=b"png",
+    )
+    state = ClientState(latest_screenshot=screenshot)
+    messages: list[str] = []
+    statuses: list[str] = []
+    translation_task_runner = QueuedTranslationTaskRunner()
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        statuses=statuses,
+        translation_task_runner=translation_task_runner,
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+    translation_task_runner.fail_next(
+        RuntimeError(
+            "Unable to reach translation backend at http://127.0.0.1:8000. "
+            "Start the backend and try again."
+        )
+    )
+
+    assert state.latest_translation_request_id is None
+    assert state.latest_translated_screenshot is None
+    assert statuses[-1] == "Translation request failed."
+    assert messages[-1] == (
+        "Translation request failed: Unable to reach translation backend at "
+        "http://127.0.0.1:8000. Start the backend and try again."
+    )

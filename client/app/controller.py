@@ -9,6 +9,7 @@ from client.app.screenshot.capture import CapturedScreenshot, ScreenCapture, Scr
 from client.app.state import ClientState
 from client.app.translation.client import ScreenshotTranslationClient, TranslationResult
 from client.app.translation.renderer import TranslationRenderer
+from client.app.translation.worker import TranslationTaskRunner
 
 
 logger = logging.getLogger(__name__)
@@ -37,6 +38,7 @@ class ClientController:
         pin_manager: ScreenshotPinManager,
         translation_client: ScreenshotTranslationClient,
         translation_renderer: TranslationRenderer,
+        translation_task_runner: TranslationTaskRunner,
         target_language: str,
         client_version: str,
     ) -> None:
@@ -48,9 +50,11 @@ class ClientController:
         self._pin_manager = pin_manager
         self._translation_client = translation_client
         self._translation_renderer = translation_renderer
+        self._translation_task_runner = translation_task_runner
         self._target_language = target_language
         self._client_version = client_version
         self._active_selection: ManualSelectionSession | None = None
+        self._translation_in_progress = False
 
     def handle_hotkey_action(self, action: HotkeyAction) -> None:
         message = describe_hotkey_action(action)
@@ -123,21 +127,51 @@ class ClientController:
             self._log(message)
             return
 
-        self._set_status("Uploading screenshot for mock translation...")
-        self._log("Uploading screenshot for mock translation...")
+        if self._translation_in_progress:
+            message = "Translation is already running."
+            self._set_status(message)
+            self._log(message)
+            return
 
-        try:
-            result = self._translation_client.translate_image(
+        self._translation_in_progress = True
+        self._set_status("正在翻译...")
+        self._log("正在翻译...")
+
+        def run_translation() -> TranslationResult:
+            return self._translation_client.translate_image(
                 screenshot=screenshot,
                 target_language=self._target_language,
                 client_version=self._client_version,
             )
+
+        try:
+            self._translation_task_runner.start(
+                run_translation,
+                lambda result: self._handle_translation_success(screenshot, result),
+                self._handle_translation_failure,
+            )
         except Exception as exc:
-            logger.exception("Translation request failed")
-            self._set_status("Translation request failed.")
-            self._log(f"Translation request failed: {exc}")
+            self._translation_in_progress = False
+            logger.exception("Translation task failed to start")
+            self._set_status("Translation task failed to start.")
+            self._log(f"Translation task failed to start: {exc}")
             return
 
+    def _handle_translation_success(
+        self,
+        screenshot: CapturedScreenshot,
+        result: TranslationResult,
+    ) -> None:
+        try:
+            self._record_translation_result(screenshot, result)
+        finally:
+            self._translation_in_progress = False
+
+    def _record_translation_result(
+        self,
+        screenshot: CapturedScreenshot,
+        result: TranslationResult,
+    ) -> None:
         self._state.latest_translation_request_id = result.request_id
         summary = self._format_translation_summary(result)
         self._set_status(summary)
@@ -166,6 +200,12 @@ class ClientController:
         self._log(pinned_message)
         self._log("Translation request completed.")
 
+    def _handle_translation_failure(self, exc: Exception) -> None:
+        self._translation_in_progress = False
+        logger.error("Translation request failed: %s", exc)
+        self._set_status("Translation request failed.")
+        self._log(f"Translation request failed: {self._format_exception(exc)}")
+
     def _clear_active_selection(self) -> None:
         self._active_selection = None
 
@@ -186,3 +226,10 @@ class ClientController:
             f"{result.image_width} x {result.image_height} px, "
             f"{len(result.blocks)} block(s)."
         )
+
+    @staticmethod
+    def _format_exception(exc: Exception) -> str:
+        message = str(exc).strip()
+        if message:
+            return message
+        return exc.__class__.__name__

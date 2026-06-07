@@ -13,6 +13,7 @@ from client.app.screenshot.selector import QtManualSelectionSession
 from client.app.state import ClientState
 from client.app.translation.client import TranslationApiClient
 from client.app.translation.renderer import TranslationOverlayRenderer
+from client.app.translation.worker import QtTranslationTaskRunner
 from client.app.ui.tray import ClientMainWindow, create_tray_icon
 
 
@@ -66,6 +67,7 @@ def run_app() -> int:
         pin_manager=PinManager(),
         translation_client=TranslationApiClient(config.backend_url),
         translation_renderer=TranslationOverlayRenderer(),
+        translation_task_runner=QtTranslationTaskRunner(),
         target_language=config.target_language,
         client_version=config.app_version,
     )

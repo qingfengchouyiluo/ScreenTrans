@@ -7,6 +7,7 @@ from client.app.translation.client import (
     TranslationResult,
 )
 from client.app.translation.renderer import TranslationOverlayRenderer, TranslationRenderer
+from client.app.translation.worker import QtTranslationTaskRunner, TranslationTaskRunner
 
 __all__ = [
     "ScreenshotTranslationClient",
@@ -15,4 +16,6 @@ __all__ = [
     "TranslationResult",
     "TranslationOverlayRenderer",
     "TranslationRenderer",
+    "QtTranslationTaskRunner",
+    "TranslationTaskRunner",
 ]

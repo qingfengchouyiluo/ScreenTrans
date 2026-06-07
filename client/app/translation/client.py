@@ -52,22 +52,28 @@ class TranslationApiClient:
         target_language: str,
         client_version: str,
     ) -> TranslationResult:
-        response = self._http_client.post(
-            f"{self._backend_url}/v1/translate-image",
-            files={
-                "image": (
-                    "screenshot.png",
-                    screenshot.png_bytes,
-                    "image/png",
-                )
-            },
-            data={
-                "target_language": target_language,
-                "source_language": "auto",
-                "render_mode": "overlay",
-                "client_version": client_version,
-            },
-        )
+        try:
+            response = self._http_client.post(
+                f"{self._backend_url}/v1/translate-image",
+                files={
+                    "image": (
+                        "screenshot.png",
+                        screenshot.png_bytes,
+                        "image/png",
+                    )
+                },
+                data={
+                    "target_language": target_language,
+                    "source_language": "auto",
+                    "render_mode": "overlay",
+                    "client_version": client_version,
+                },
+            )
+        except httpx.RequestError as exc:
+            raise RuntimeError(
+                f"Unable to reach translation backend at {self._backend_url}. "
+                f"Start the backend and try again. Details: {exc}"
+            ) from exc
 
         if response.status_code >= 400:
             raise RuntimeError(
@@ -96,4 +102,3 @@ def _parse_translation_result(payload: dict) -> TranslationResult:
             for block in payload["blocks"]
         ],
     )
-

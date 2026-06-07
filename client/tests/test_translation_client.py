@@ -87,3 +87,33 @@ def test_translation_api_client_raises_clear_error_for_server_failure():
     else:
         raise AssertionError("Expected translation failure")
 
+
+def test_translation_api_client_raises_clear_error_for_connection_failure():
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused", request=request)
+
+    api_client = TranslationApiClient(
+        backend_url="http://127.0.0.1:8000/",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=0, y=0, width=1, height=1),
+        width=1,
+        height=1,
+        png_bytes=b"fake-png",
+    )
+
+    try:
+        api_client.translate_image(
+            screenshot=screenshot,
+            target_language="en",
+            client_version="0.1.0",
+        )
+    except RuntimeError as exc:
+        assert (
+            "Unable to reach translation backend at http://127.0.0.1:8000"
+            in str(exc)
+        )
+        assert "Start the backend and try again." in str(exc)
+    else:
+        raise AssertionError("Expected translation connection failure")
