@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="ScreenTrans app icon">
+  <rect width="256" height="256" rx="30" fill="#fff"/>
+  <g transform="translate(48 48)">
+    <path
+      d="M 122 12 C 75 14 39 43 31 82 C 23 119 43 137 75 132 C 55 106 59 66 88 39 C 100 28 113 17 122 12 Z"
+      fill="#000"/>
+    <circle cx="122" cy="106" r="30" fill="#000"/>
+  </g>
+</svg>

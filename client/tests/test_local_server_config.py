@@ -46,7 +46,7 @@ def test_default_local_server_config_path_uses_executable_dir_when_frozen(
     tmp_path,
     monkeypatch,
 ):
-    executable = tmp_path / "package" / "ScreenshotTranslator.exe"
+    executable = tmp_path / "package" / "ScreenTrans.exe"
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "executable", str(executable))
 

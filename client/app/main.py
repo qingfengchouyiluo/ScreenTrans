@@ -17,7 +17,7 @@ from client.app.state import ClientState
 from client.app.translation.client import TranslationApiClient
 from client.app.translation.renderer import TranslationOverlayRenderer
 from client.app.translation.worker import QtTranslationTaskRunner
-from client.app.ui.tray import ClientMainWindow, create_tray_icon
+from client.app.ui.tray import ClientMainWindow, create_tray_icon, load_screentrans_icon
 from shared.local_server_config import save_local_server_config
 
 
@@ -59,9 +59,14 @@ def run_app() -> int:
     app.setApplicationName(config.app_name)
     app.setApplicationVersion(config.app_version)
     app.setQuitOnLastWindowClosed(False)
+    app_icon = load_screentrans_icon()
+    if not app_icon.isNull():
+        app.setWindowIcon(app_icon)
 
     state = ClientState()
     window = ClientMainWindow(config)
+    if not app_icon.isNull():
+        window.setWindowIcon(app_icon)
     translation_client = TranslationApiClient(config.backend_url)
     controller = ClientController(
         state=state,
@@ -143,7 +148,7 @@ def run_app() -> int:
     window.client_state = state
     window.client_controller = controller
 
-    tray = create_tray_icon(app, window)
+    tray = create_tray_icon(app, window, app_icon)
     if tray is not None:
         tray.show()
 
@@ -153,7 +158,7 @@ def run_app() -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Windows Screenshot Translator client")
+    parser = argparse.ArgumentParser(description="ScreenTrans client")
     parser.add_argument(
         "--smoke-test",
         action="store_true",

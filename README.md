@@ -1,6 +1,6 @@
-# Windows Screenshot Translator
+# ScreenTrans
 
-Windows Screenshot Translator is an MVP desktop utility for screenshot capture, pinning, and screenshot translation.
+ScreenTrans is an MVP desktop utility for screenshot capture, pinning, and screenshot translation.
 
 The first development stage only creates the runnable project skeleton. Screenshot selection, pin windows, global hotkeys, and real translation are intentionally left for later phases.
 
@@ -132,6 +132,16 @@ Provider API keys are saved only to the local ignored backend config file when u
 ```powershell
 python -m pytest client\tests server\tests
 ```
+
+## Brand Assets
+
+The formal app logo and icon assets live under `client/app/assets/`:
+
+- `client/app/assets/brand/screentrans-mark.svg`
+- `client/app/assets/brand/screentrans-lockup.svg`
+- `client/app/assets/brand/screentrans-lockup.png`
+- `client/app/assets/icons/screentrans.ico`
+- `client/app/assets/icons/screentrans-*.png`
 
 ## Current MVP Status
 

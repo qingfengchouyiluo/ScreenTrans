@@ -1,5 +1,7 @@
 # Product Decisions
 
+- Use `ScreenTrans` as the user-facing English product name.
+- Use the confirmed black crescent-and-dot mark as the only logo direction.
 - Build a lightweight Windows screenshot pinning tool with translation.
 - Use Python and PySide6 for the MVP desktop client.
 - Use FastAPI for the backend translation gateway.

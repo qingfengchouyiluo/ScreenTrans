@@ -29,7 +29,7 @@ def load_config(local_config_path: Path | None = None) -> ServerConfig:
         else LocalServerConfig()
     )
     return ServerConfig(
-        app_name="Screenshot Translator API",
+        app_name="ScreenTrans API",
         app_version="0.1.0",
         environment=os.getenv("SCREENSHOT_TRANSLATOR_ENV", "development"),
         provider=_get_provider_name(local_config),

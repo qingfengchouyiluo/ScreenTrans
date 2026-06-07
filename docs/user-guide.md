@@ -1,6 +1,6 @@
-# User Guide
+# ScreenTrans User Guide
 
-This file will become the end-user guide as the MVP features are implemented.
+This file tracks end-user usage notes for ScreenTrans as the MVP features are implemented.
 
 Current stage:
 

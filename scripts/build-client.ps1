@@ -8,4 +8,15 @@ if (-not (Test-Path $Python)) {
     $Python = "python"
 }
 
-& $Python -m PyInstaller --name ScreenshotTranslator --windowed --onefile --paths $Root client\app\main.py
+$ClientIcon = Join-Path $Root "client\app\assets\icons\screentrans.ico"
+$ClientAssets = Join-Path $Root "client\app\assets"
+$ClientAssetsData = "{0};client\app\assets" -f $ClientAssets
+
+& $Python -m PyInstaller `
+    --name ScreenTrans `
+    --windowed `
+    --onefile `
+    --paths $Root `
+    --icon $ClientIcon `
+    --add-data $ClientAssetsData `
+    client\app\main.py

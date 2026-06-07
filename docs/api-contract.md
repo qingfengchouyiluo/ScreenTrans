@@ -1,6 +1,6 @@
 # API Contract
 
-This document tracks the backend API shape for the screenshot translation service.
+This document tracks the backend API shape for the ScreenTrans screenshot translation service.
 
 Implemented endpoints:
 
@@ -16,7 +16,7 @@ Response:
 ```json
 {
   "status": "ok",
-  "app": "Screenshot Translator API",
+  "app": "ScreenTrans API",
   "version": "0.1.0",
   "provider": "openai_compatible",
   "real_api": true,

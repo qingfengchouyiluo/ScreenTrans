@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 240" role="img" aria-label="ScreenTrans logo">
+  <g transform="translate(32 38)">
+    <path
+      d="M 122 12 C 75 14 39 43 31 82 C 23 119 43 137 75 132 C 55 106 59 66 88 39 C 100 28 113 17 122 12 Z"
+      fill="#000"/>
+    <circle cx="122" cy="106" r="30" fill="#000"/>
+  </g>
+  <text
+    x="235"
+    y="159"
+    fill="#000"
+    font-family="Arial Black, Arial, Helvetica, sans-serif"
+    font-size="118"
+    font-weight="900"
+    letter-spacing="-2">ScreenTrans</text>
+</svg>

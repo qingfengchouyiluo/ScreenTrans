@@ -1,2 +1,1 @@
-"""Backend package for Windows Screenshot Translator."""
-
+"""Backend package for ScreenTrans."""

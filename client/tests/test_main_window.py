@@ -6,14 +6,14 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication, QCheckBox, QGroupBox, QLineEdit, QPushButton
 
 from client.app.config import ClientConfig
-from client.app.ui.tray import ClientMainWindow, create_tray_icon
+from client.app.ui.tray import ClientMainWindow, create_tray_icon, load_screentrans_icon
 from shared.local_server_config import LocalServerConfig
 
 
 def test_main_window_exposes_language_and_backend_status_controls(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
-        app_name="Windows Screenshot Translator",
+        app_name="ScreenTrans",
         app_version="0.1.0",
         backend_url="http://127.0.0.1:8000",
         target_language="ja",
@@ -55,7 +55,7 @@ def test_main_window_exposes_language_and_backend_status_controls(tmp_path):
 def test_main_window_emits_api_config_save_and_backend_test_signals(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
-        app_name="Windows Screenshot Translator",
+        app_name="ScreenTrans",
         app_version="0.1.0",
         backend_url="http://127.0.0.1:8000",
         target_language="zh-CN",
@@ -99,7 +99,7 @@ def test_main_window_emits_api_config_save_and_backend_test_signals(tmp_path):
 def test_main_window_uses_chinese_interface_text(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
-        app_name="Windows Screenshot Translator",
+        app_name="ScreenTrans",
         app_version="0.1.0",
         backend_url="http://127.0.0.1:8000",
         target_language="zh-CN",
@@ -117,6 +117,7 @@ def test_main_window_uses_chinese_interface_text(tmp_path):
         }
 
         assert window.status_label.text() == "就绪。"
+        assert window.windowTitle() == "ScreenTrans"
         assert "API 配置" in group_titles
         assert {"保存 API 配置", "测试后端", "隐藏"}.issubset(button_texts)
         assert "显示 API Key" in checkbox_texts
@@ -172,6 +173,15 @@ def test_main_window_uses_chinese_interface_text(tmp_path):
                 if isinstance(action, QAction)
             }
             assert {"显示", "退出"}.issubset(action_texts)
+            assert tray.toolTip() == "ScreenTrans"
     finally:
         window.close()
         app.processEvents()
+
+
+def test_screentrans_icon_asset_is_available():
+    app = QApplication.instance() or QApplication([])
+
+    icon = load_screentrans_icon()
+
+    assert not icon.isNull()

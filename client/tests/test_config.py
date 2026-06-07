@@ -8,6 +8,7 @@ from client.app.settings.store import save_user_settings
 def test_load_config_uses_defaults(tmp_path):
     config = load_config(tmp_path / "missing.json")
 
+    assert config.app_name == "ScreenTrans"
     assert config.backend_url == "http://127.0.0.1:8000"
     assert config.target_language == "zh-CN"
     assert config_module.DEFAULT_TARGET_LANGUAGE == "zh-CN"

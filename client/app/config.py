@@ -44,7 +44,7 @@ def load_config(settings_path: Path | None = None) -> ClientConfig:
     )
 
     return ClientConfig(
-        app_name="Windows Screenshot Translator",
+        app_name="ScreenTrans",
         app_version="0.1.0",
         backend_url=os.getenv(
             "SCREENSHOT_TRANSLATOR_BACKEND_URL",

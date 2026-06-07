@@ -14,11 +14,19 @@ if (-not (Test-Path $Python)) {
 }
 
 $WindowsDist = Join-Path $Root "dist\windows"
-$PackageDir = Join-Path $WindowsDist "ScreenshotTranslator"
+$PackageDir = Join-Path $WindowsDist "ScreenTrans"
 $BuildRoot = Join-Path $Root "build\pyinstaller"
 $SpecDir = Join-Path $BuildRoot "spec"
 $WorkRoot = Join-Path $BuildRoot "work"
-$RelativePackageDir = "dist\windows\ScreenshotTranslator"
+$RelativePackageDir = "dist\windows\ScreenTrans"
+$PortableDir = Join-Path $WindowsDist "ScreenTrans-portable"
+$PortableZip = Join-Path $WindowsDist "ScreenTrans-portable.zip"
+$RelativePortableDir = "dist\windows\ScreenTrans-portable"
+$RelativePortableZip = "dist\windows\ScreenTrans-portable.zip"
+$ClientIcon = Join-Path $Root "client\app\assets\icons\screentrans.ico"
+$ClientAssets = Join-Path $Root "client\app\assets"
+$ClientAssetsData = "{0};client\app\assets" -f $ClientAssets
+$ReadmeTemplate = Join-Path $Root "docs\windows-portable-readme.txt"
 
 function Assert-ChildPath {
     param(
@@ -46,8 +54,8 @@ $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 $PackageRoot = $PSScriptRoot
-$BackendExe = Join-Path $PackageRoot "ScreenshotTranslatorBackend.exe"
-$ClientExe = Join-Path $PackageRoot "ScreenshotTranslator.exe"
+$BackendExe = Join-Path $PackageRoot "ScreenTransBackend.exe"
+$ClientExe = Join-Path $PackageRoot "ScreenTrans.exe"
 $LocalConfig = Join-Path $PackageRoot "scripts\server.local.ps1"
 $BackendUrl = "http://{0}:{1}" -f $BackendHost, $BackendPort
 
@@ -112,11 +120,64 @@ Start-Process -FilePath $ClientExe -WorkingDirectory $PackageRoot
     Set-Content -Path $Path -Value $Launcher -Encoding UTF8
 }
 
+function Write-BatchLauncher {
+    param([string]$Path)
+
+    $Launcher = @'
+@echo off
+setlocal
+pushd "%~dp0"
+if errorlevel 1 (
+    echo Failed to enter package directory.
+    pause
+    exit /b 1
+)
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "& '.\start-packaged.ps1'"
+set "STARTUP_EXIT_CODE=%ERRORLEVEL%"
+popd
+if not "%STARTUP_EXIT_CODE%"=="0" (
+    echo.
+    echo Startup failed with exit code %STARTUP_EXIT_CODE%. See README.txt for troubleshooting.
+    pause
+    exit /b %STARTUP_EXIT_CODE%
+)
+'@
+
+    Set-Content -Path $Path -Value $Launcher -Encoding ASCII
+}
+
+function Write-ReleaseReadme {
+    param([string]$Path)
+
+    if (-not (Test-Path $ReadmeTemplate)) {
+        throw "Missing release README template: $ReadmeTemplate"
+    }
+
+    Copy-Item -LiteralPath $ReadmeTemplate -Destination $Path -Force
+}
+
+function New-PortablePackage {
+    Assert-ChildPath -Parent $WindowsDist -Child $PortableDir
+    if (Test-Path $PortableDir) {
+        Remove-Item -LiteralPath $PortableDir -Recurse -Force
+    }
+
+    if (Test-Path $PortableZip) {
+        Remove-Item -LiteralPath $PortableZip -Force
+    }
+
+    New-Item -ItemType Directory -Force -Path $PortableDir | Out-Null
+    Copy-Item -Path (Join-Path $PackageDir "*") -Destination $PortableDir -Recurse -Force
+    Compress-Archive -Path $PortableDir -DestinationPath $PortableZip -Force
+}
+
 function Invoke-PyInstaller {
     param(
         [string]$Name,
         [string]$Entry,
         [switch]$Windowed,
+        [string]$Icon = "",
+        [string[]]$AddData = @(),
         [string[]]$HiddenImports = @()
     )
 
@@ -144,15 +205,32 @@ function Invoke-PyInstaller {
         $Arguments += @("--hidden-import", $ImportName)
     }
 
+    foreach ($DataPath in $AddData) {
+        $Arguments += @("--add-data", $DataPath)
+    }
+
+    if ($Icon) {
+        $Arguments += @("--icon", $Icon)
+    }
+
     $Arguments += $Entry
     & $Python @Arguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "PyInstaller failed for $Name with exit code $LASTEXITCODE"
+    }
 }
 
 if ($DryRun) {
-    Write-Host "DryRun: would build ScreenshotTranslator.exe"
-    Write-Host "DryRun: would build ScreenshotTranslatorBackend.exe"
+    Write-Host "DryRun: would build ScreenTrans.exe"
+    Write-Host "DryRun: would build ScreenTransBackend.exe"
     Write-Host "DryRun: would write start-packaged.ps1"
+    Write-Host "DryRun: would write Start ScreenTrans.bat"
+    Write-Host "DryRun: would write README.txt"
+    Write-Host "DryRun: would create portable package directory"
+    Write-Host "DryRun: would create portable zip"
     Write-Host ("DryRun: package directory {0}" -f $RelativePackageDir)
+    Write-Host ("DryRun: portable package directory {0}" -f $RelativePortableDir)
+    Write-Host ("DryRun: portable zip {0}" -f $RelativePortableZip)
     return
 }
 
@@ -166,16 +244,20 @@ New-Item -ItemType Directory -Force -Path $PackageDir | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $PackageDir "scripts") | Out-Null
 
 Invoke-PyInstaller `
-    -Name "ScreenshotTranslator" `
+    -Name "ScreenTrans" `
     -Entry "client\app\main.py" `
     -Windowed `
+    -Icon $ClientIcon `
+    -AddData @(
+        $ClientAssetsData
+    ) `
     -HiddenImports @(
         "pynput.keyboard._win32",
         "pynput._util.win32"
     )
 
 Invoke-PyInstaller `
-    -Name "ScreenshotTranslatorBackend" `
+    -Name "ScreenTransBackend" `
     -Entry "server\app\main.py" `
     -HiddenImports @(
         "uvicorn.loops.auto",
@@ -185,6 +267,11 @@ Invoke-PyInstaller `
     )
 
 Write-PackagedLauncher -Path (Join-Path $PackageDir "start-packaged.ps1")
+Write-BatchLauncher -Path (Join-Path $PackageDir "Start ScreenTrans.bat")
+Write-ReleaseReadme -Path (Join-Path $PackageDir "README.txt")
+New-PortablePackage
 
 Write-Host ("Built package: {0}" -f $RelativePackageDir)
-Write-Host "Use start-packaged.ps1 to launch the backend and client together."
+Write-Host ("Built portable package: {0}" -f $RelativePortableDir)
+Write-Host ("Built portable zip: {0}" -f $RelativePortableZip)
+Write-Host "Use Start ScreenTrans.bat for normal startup."

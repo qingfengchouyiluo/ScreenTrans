@@ -39,7 +39,7 @@ def run_smoke_test() -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Screenshot Translator API")
+    parser = argparse.ArgumentParser(description="ScreenTrans API")
     parser.add_argument(
         "--smoke-test",
         action="store_true",

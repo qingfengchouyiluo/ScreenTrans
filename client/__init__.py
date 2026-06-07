@@ -1,2 +1,1 @@
-"""Desktop client package for Windows Screenshot Translator."""
-
+"""Desktop client package for ScreenTrans."""

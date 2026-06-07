@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 from datetime import datetime
+from pathlib import Path
+import sys
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QAction
+from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -29,6 +31,34 @@ from client.app.translation.client import BackendHealth
 from shared.local_server_config import LocalServerConfig
 
 
+def _asset_candidates(relative_path: str) -> list[Path]:
+    bundled_root = getattr(sys, "_MEIPASS", None)
+    candidates: list[Path] = []
+    if bundled_root:
+        candidates.append(Path(bundled_root) / "client" / "app" / "assets" / relative_path)
+        candidates.append(Path(bundled_root) / "assets" / relative_path)
+
+    candidates.append(Path(__file__).resolve().parents[1] / "assets" / relative_path)
+    return candidates
+
+
+def load_screentrans_icon() -> QIcon:
+    for relative_path in (
+        "icons/screentrans.ico",
+        "icons/screentrans-256.png",
+        "icons/screentrans-app-icon.svg",
+    ):
+        for candidate in _asset_candidates(relative_path):
+            if not candidate.exists():
+                continue
+
+            icon = QIcon(str(candidate))
+            if not icon.isNull():
+                return icon
+
+    return QIcon()
+
+
 class ClientMainWindow(QMainWindow):
     target_language_changed = Signal(str)
     api_config_save_requested = Signal(object)
@@ -37,7 +67,7 @@ class ClientMainWindow(QMainWindow):
     def __init__(self, config: ClientConfig) -> None:
         super().__init__()
         self.config = config
-        self.setWindowTitle("截图翻译工具")
+        self.setWindowTitle("ScreenTrans")
         self.setMinimumSize(620, 560)
 
         self.status_label = QLabel("就绪。")
@@ -221,15 +251,19 @@ class ClientMainWindow(QMainWindow):
 
 
 def create_tray_icon(
-    app: QApplication, window: ClientMainWindow
+    app: QApplication, window: ClientMainWindow, icon: QIcon | None = None
 ) -> QSystemTrayIcon | None:
     if not QSystemTrayIcon.isSystemTrayAvailable():
         return None
 
     tray = QSystemTrayIcon(window)
-    icon = app.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon)
+    icon = icon or load_screentrans_icon()
+    if icon.isNull():
+        icon = app.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon)
+
+    window.setWindowIcon(icon)
     tray.setIcon(icon)
-    tray.setToolTip("截图翻译工具")
+    tray.setToolTip("ScreenTrans")
 
     menu = QMenu()
     show_action = QAction("显示", tray)

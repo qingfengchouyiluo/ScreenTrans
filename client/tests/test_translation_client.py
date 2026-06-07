@@ -160,7 +160,7 @@ def test_translation_api_client_reads_backend_health_provider():
             200,
             json={
                 "status": "ok",
-                "app": "Screenshot Translator API",
+                "app": "ScreenTrans API",
                 "version": "0.1.0",
                 "provider": "openai_compatible",
                 "real_api": True,

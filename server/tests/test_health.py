@@ -25,7 +25,7 @@ def test_health_endpoint_returns_openai_compatible_metadata_without_api_key():
     client = TestClient(
         create_app(
             ServerConfig(
-                app_name="Screenshot Translator API",
+                app_name="ScreenTrans API",
                 app_version="0.1.0",
                 environment="test",
                 provider="openai_compatible",
