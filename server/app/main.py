@@ -45,6 +45,17 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Load server application configuration, then exit.",
     )
+    parser.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="Host interface for the API server.",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=8000,
+        help="Port for the API server.",
+    )
     return parser
 
 
@@ -56,9 +67,9 @@ def main() -> int:
     import uvicorn
 
     uvicorn.run(
-        "server.app.main:app",
-        host="127.0.0.1",
-        port=8000,
+        app,
+        host=args.host,
+        port=args.port,
         reload=False,
     )
     return 0

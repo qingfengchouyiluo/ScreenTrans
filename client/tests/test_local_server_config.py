@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import sys
+
 from shared.local_server_config import (
     LocalServerConfig,
+    default_local_server_config_path,
     load_local_server_config,
     save_local_server_config,
 )
@@ -37,3 +40,16 @@ def test_load_missing_local_server_config_defaults_to_mock(tmp_path):
     assert loaded.base_url == ""
     assert loaded.api_key == ""
     assert loaded.model == ""
+
+
+def test_default_local_server_config_path_uses_executable_dir_when_frozen(
+    tmp_path,
+    monkeypatch,
+):
+    executable = tmp_path / "package" / "ScreenshotTranslator.exe"
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(executable))
+
+    path = default_local_server_config_path()
+
+    assert path == tmp_path / "package" / "scripts" / "server.local.ps1"

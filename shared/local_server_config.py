@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,6 +20,9 @@ class LocalServerConfig:
 
 
 def default_local_server_config_path() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent / "scripts" / "server.local.ps1"
+
     return Path(__file__).resolve().parents[1] / "scripts" / "server.local.ps1"
 
 
