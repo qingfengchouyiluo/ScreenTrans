@@ -1,0 +1,10 @@
+[project]
+name = "screenshot-translator-client"
+version = "0.1.0"
+description = "Windows desktop client for screenshot pinning and translation."
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = [".."]
+testpaths = ["tests"]
+

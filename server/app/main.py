@@ -1,0 +1,59 @@
+from __future__ import annotations
+
+import argparse
+
+from fastapi import FastAPI
+
+from server.app.api.health import router as health_router
+from server.app.config import ServerConfig, load_config
+
+
+def create_app(config: ServerConfig | None = None) -> FastAPI:
+    resolved_config = config or load_config()
+    app = FastAPI(title=resolved_config.app_name, version=resolved_config.app_version)
+    app.state.config = resolved_config
+    app.include_router(health_router)
+    return app
+
+
+app = create_app()
+
+
+def run_smoke_test() -> int:
+    config = load_config()
+    print(
+        f"server smoke ok: app={config.app_name}; "
+        f"version={config.app_version}; provider={config.provider}"
+    )
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Screenshot Translator API")
+    parser.add_argument(
+        "--smoke-test",
+        action="store_true",
+        help="Load server application configuration, then exit.",
+    )
+    return parser
+
+
+def main() -> int:
+    args = build_parser().parse_args()
+    if args.smoke_test:
+        return run_smoke_test()
+
+    import uvicorn
+
+    uvicorn.run(
+        "server.app.main:app",
+        host="127.0.0.1",
+        port=8000,
+        reload=False,
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
