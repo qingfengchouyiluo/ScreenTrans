@@ -154,6 +154,7 @@ def create_controller(
     | None = None,
     target_language: str = "zh-CN",
     client_version: str = "0.1.0",
+    translation_result_sink: Callable[[TranslationResult], None] | None = None,
 ) -> ClientController:
     return ClientController(
         state=state,
@@ -169,6 +170,7 @@ def create_controller(
         or ImmediateTranslationTaskRunner(),
         target_language=target_language,
         client_version=client_version,
+        translation_result_sink=translation_result_sink,
     )
 
 
@@ -334,6 +336,53 @@ def test_translate_hotkey_starts_background_task_then_pins_result():
         "Translated screenshot pinned: 120 x 80 px.",
         "Translation request completed.",
     ]
+
+
+def test_translate_hotkey_uses_updated_target_language():
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=1, y=2, width=120, height=80),
+        width=120,
+        height=80,
+        png_bytes=b"png",
+    )
+    state = ClientState(latest_screenshot=screenshot)
+    messages: list[str] = []
+    translation_client = FakeTranslationClient()
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        translation_client=translation_client,
+        target_language="zh-CN",
+    )
+
+    controller.set_target_language("ja")
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+
+    assert translation_client.calls == [(screenshot, "ja", "0.1.0")]
+    assert messages[-1] == "Translation request completed."
+
+
+def test_translation_result_sink_receives_request_id():
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=1, y=2, width=120, height=80),
+        width=120,
+        height=80,
+        png_bytes=b"png",
+    )
+    state = ClientState(latest_screenshot=screenshot)
+    messages: list[str] = []
+    observed_request_ids: list[str] = []
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        translation_result_sink=lambda result: observed_request_ids.append(
+            result.request_id
+        ),
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+
+    assert observed_request_ids == ["mock_123"]
 
 
 def test_translate_hotkey_rejects_duplicate_request_while_running():

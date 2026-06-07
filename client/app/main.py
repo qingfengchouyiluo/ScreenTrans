@@ -5,6 +5,8 @@ import logging
 import sys
 
 from client.app.config import load_config
+from client.app.config import save_target_language
+from client.app.config import TARGET_LANGUAGE_OPTIONS
 from client.app.controller import ClientController
 from client.app.hotkeys import HotkeyRegistry
 from client.app.pinboard.pin_manager import PinManager
@@ -44,7 +46,7 @@ def run_smoke_test() -> int:
 
 
 def run_app() -> int:
-    from PySide6.QtCore import QObject, Signal
+    from PySide6.QtCore import QObject, QTimer, Signal
     from PySide6.QtWidgets import QApplication
 
     class HotkeyBridge(QObject):
@@ -59,6 +61,7 @@ def run_app() -> int:
 
     state = ClientState()
     window = ClientMainWindow(config)
+    translation_client = TranslationApiClient(config.backend_url)
     controller = ClientController(
         state=state,
         message_sink=window.record_system_message,
@@ -67,12 +70,42 @@ def run_app() -> int:
         screen_capture=MssScreenCapture(),
         pin_manager=PinManager(),
         preview_manager=PreviewManager(),
-        translation_client=TranslationApiClient(config.backend_url),
+        translation_client=translation_client,
         translation_renderer=TranslationOverlayRenderer(),
         translation_task_runner=QtTranslationTaskRunner(),
         target_language=config.target_language,
         client_version=config.app_version,
+        translation_result_sink=lambda result: window.set_last_request_id(
+            result.request_id
+        ),
     )
+
+    def handle_target_language_changed(target_language: str) -> None:
+        controller.set_target_language(target_language)
+        try:
+            save_target_language(config.settings_path, target_language)
+        except Exception as exc:
+            logger.exception("Unable to save target language")
+            window.record_system_message(f"Unable to save target language: {exc}")
+            return
+
+        label = TARGET_LANGUAGE_OPTIONS.get(target_language, target_language)
+        window.record_system_message(
+            f"Target language saved: {label} ({target_language})."
+        )
+
+    def refresh_backend_health() -> None:
+        try:
+            health = translation_client.get_backend_health()
+        except Exception as exc:
+            window.set_backend_unavailable()
+            window.record_system_message(f"Backend status unavailable: {exc}")
+            return
+
+        window.set_backend_connected(health.provider)
+        window.record_system_message(f"Backend connected: provider={health.provider}.")
+
+    window.target_language_changed.connect(handle_target_language_changed)
     bridge = HotkeyBridge()
     bridge.action_received.connect(controller.handle_hotkey_action)
 
@@ -96,6 +129,7 @@ def run_app() -> int:
         tray.show()
 
     window.show()
+    QTimer.singleShot(0, refresh_backend_health)
     return app.exec()
 
 

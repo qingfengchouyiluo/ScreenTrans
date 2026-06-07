@@ -46,6 +46,7 @@ class ClientController:
         translation_task_runner: TranslationTaskRunner,
         target_language: str,
         client_version: str,
+        translation_result_sink: Callable[[TranslationResult], None] | None = None,
     ) -> None:
         self._state = state
         self._message_sink = message_sink
@@ -59,8 +60,13 @@ class ClientController:
         self._translation_task_runner = translation_task_runner
         self._target_language = target_language
         self._client_version = client_version
+        self._translation_result_sink = translation_result_sink
         self._active_selection: ManualSelectionSession | None = None
         self._translation_in_progress = False
+
+    def set_target_language(self, target_language: str) -> None:
+        self._target_language = target_language
+        self._log(f"Target language set to {target_language}.")
 
     def handle_hotkey_action(self, action: HotkeyAction) -> None:
         message = describe_hotkey_action(action)
@@ -190,6 +196,9 @@ class ClientController:
         result: TranslationResult,
     ) -> None:
         self._state.latest_translation_request_id = result.request_id
+        if self._translation_result_sink is not None:
+            self._translation_result_sink(result)
+
         summary = self._format_translation_summary(result)
         self._set_status(summary)
         self._log(summary)

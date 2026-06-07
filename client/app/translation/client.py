@@ -27,6 +27,14 @@ class TranslationResult:
     blocks: list[TranslationBlock]
 
 
+@dataclass(frozen=True)
+class BackendHealth:
+    status: str
+    app: str
+    version: str
+    provider: str
+
+
 class ScreenshotTranslationClient(Protocol):
     def translate_image(
         self,
@@ -34,6 +42,8 @@ class ScreenshotTranslationClient(Protocol):
         target_language: str,
         client_version: str,
     ) -> TranslationResult: ...
+
+    def get_backend_health(self) -> BackendHealth: ...
 
 
 class TranslationApiClient:
@@ -83,6 +93,27 @@ class TranslationApiClient:
 
         return _parse_translation_result(response.json())
 
+    def get_backend_health(self) -> BackendHealth:
+        try:
+            response = self._http_client.get(
+                f"{self._backend_url}/health",
+                timeout=2.0,
+            )
+        except httpx.RequestError as exc:
+            raise RuntimeError(
+                "Unable to reach translation backend health endpoint at "
+                f"{self._backend_url}/health. Start the backend and try again. "
+                f"Details: {exc}"
+            ) from exc
+
+        if response.status_code >= 400:
+            raise RuntimeError(
+                f"Backend health check failed with status {response.status_code}: "
+                f"{response.text}"
+            )
+
+        return _parse_backend_health(response.json())
+
 
 def _parse_translation_result(payload: dict) -> TranslationResult:
     return TranslationResult(
@@ -101,4 +132,13 @@ def _parse_translation_result(payload: dict) -> TranslationResult:
             )
             for block in payload["blocks"]
         ],
+    )
+
+
+def _parse_backend_health(payload: dict) -> BackendHealth:
+    return BackendHealth(
+        status=str(payload["status"]),
+        app=str(payload["app"]),
+        version=str(payload["version"]),
+        provider=str(payload["provider"]),
     )

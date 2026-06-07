@@ -8,7 +8,9 @@ Current stage:
 - The desktop client intercepts `F1`, `F2`, and `F3` on Windows when possible.
 - `F1` opens manual screenshot selection and shows a preview after capture.
 - `F2` pins the latest screenshot as a frameless always-on-top window.
-- `F3` uploads the latest screenshot to the mock backend translation endpoint in a background task, shows `正在翻译...`, renders translated text over the screenshot, and pins the translated image.
+- `F3` uploads the latest screenshot to the backend translation endpoint in a background task, shows `正在翻译...`, renders translated text over the screenshot, and pins the translated image.
+- The client can choose and save the target language: Simplified Chinese, English, Japanese, or Korean.
+- The client window shows backend connection status, provider, and the latest translation request ID.
 - Triggered actions are shown in the client window status area and event log.
 - The backend can start and respond to `/health`.
 - If the backend is not running or the request fails, the client event log shows a clear translation failure message.
@@ -79,8 +81,22 @@ Current stage:
 9. Press `F3`.
 10. Confirm the client event log immediately shows `正在翻译...`.
 11. Confirm the client window stays usable while the request is running.
-12. Confirm the client event log shows `Translation result: mock_...`, a `Block ... bbox=...` line, `Translated screenshot pinned: ...`, and `Translation request completed.`
-13. Confirm a new pinned screenshot appears with the translated text drawn over the mock text region.
+12. Confirm the client event log shows `Translation result: ...`, a `Block ... bbox=...` line, `Translated screenshot pinned: ...`, and `Translation request completed.`
+13. Confirm the client `Request ID` field updates to the latest request ID, such as `mock_...` or `openai_compatible_...`.
+14. Confirm a new pinned screenshot appears with translated text drawn over the original screenshot.
+
+## Manual Client Settings Check
+
+1. Start the backend with `.\scripts\run-server.ps1`.
+2. Start the client with `.\scripts\run-client.ps1`.
+3. Confirm the client window shows `Connection: connected`.
+4. Confirm the client window shows the current backend provider, such as `mock` or `openai_compatible`.
+5. Change `Target language` to `English (en)`.
+6. Quit and restart the client.
+7. Confirm `Target language` is still `English (en)`.
+8. Press `F1`, capture a region, then press `F3`.
+9. Confirm the backend receives the selected target language and the client updates `Request ID`.
+10. Change `Target language` back to `简体中文 (zh-CN)` if you want Chinese translation by default.
 
 ## Manual Client Translation Failure Check
 

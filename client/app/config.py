@@ -4,7 +4,17 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from client.app.settings.defaults import DEFAULT_BACKEND_URL, DEFAULT_TARGET_LANGUAGE
 from client.app.settings.store import default_settings_path, load_user_settings
+from client.app.settings.store import save_user_settings
+
+
+TARGET_LANGUAGE_OPTIONS: dict[str, str] = {
+    "zh-CN": "简体中文",
+    "en": "English",
+    "ja": "日本語",
+    "ko": "한국어",
+}
 
 
 @dataclass(frozen=True)
@@ -19,18 +29,37 @@ class ClientConfig:
 def load_config(settings_path: Path | None = None) -> ClientConfig:
     resolved_settings_path = settings_path or default_settings_path()
     stored = load_user_settings(resolved_settings_path)
+    target_language = normalize_target_language(
+        os.getenv(
+            "SCREENSHOT_TRANSLATOR_TARGET_LANGUAGE",
+            stored.get("target_language", DEFAULT_TARGET_LANGUAGE),
+        )
+    )
 
     return ClientConfig(
         app_name="Windows Screenshot Translator",
         app_version="0.1.0",
         backend_url=os.getenv(
             "SCREENSHOT_TRANSLATOR_BACKEND_URL",
-            stored.get("backend_url", "http://127.0.0.1:8000"),
+            stored.get("backend_url", DEFAULT_BACKEND_URL),
         ),
-        target_language=os.getenv(
-            "SCREENSHOT_TRANSLATOR_TARGET_LANGUAGE",
-            stored.get("target_language", "zh-CN"),
-        ),
+        target_language=target_language,
         settings_path=resolved_settings_path,
     )
 
+
+def normalize_target_language(language: object) -> str:
+    if not isinstance(language, str):
+        return DEFAULT_TARGET_LANGUAGE
+
+    normalized = language.strip()
+    if normalized in TARGET_LANGUAGE_OPTIONS:
+        return normalized
+
+    return DEFAULT_TARGET_LANGUAGE
+
+
+def save_target_language(settings_path: Path, target_language: str) -> None:
+    settings = load_user_settings(settings_path)
+    settings["target_language"] = normalize_target_language(target_language)
+    save_user_settings(settings_path, settings)

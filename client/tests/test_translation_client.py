@@ -117,3 +117,47 @@ def test_translation_api_client_raises_clear_error_for_connection_failure():
         assert "Start the backend and try again." in str(exc)
     else:
         raise AssertionError("Expected translation connection failure")
+
+
+def test_translation_api_client_reads_backend_health_provider():
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "status": "ok",
+                "app": "Screenshot Translator API",
+                "version": "0.1.0",
+                "provider": "openai_compatible",
+            },
+        )
+
+    api_client = TranslationApiClient(
+        backend_url="http://127.0.0.1:8000/",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+
+    health = api_client.get_backend_health()
+
+    assert requests[0].url == "http://127.0.0.1:8000/health"
+    assert health.status == "ok"
+    assert health.provider == "openai_compatible"
+
+
+def test_translation_api_client_raises_clear_error_for_health_connection_failure():
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused", request=request)
+
+    api_client = TranslationApiClient(
+        backend_url="http://127.0.0.1:8000/",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+
+    try:
+        api_client.get_backend_health()
+    except RuntimeError as exc:
+        assert "Unable to reach translation backend health endpoint" in str(exc)
+    else:
+        raise AssertionError("Expected backend health connection failure")
