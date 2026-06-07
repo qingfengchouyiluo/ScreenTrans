@@ -59,6 +59,22 @@ Smoke test without starting a long-running server:
 python -m server.app.main --smoke-test
 ```
 
+## One-Click Local Start
+
+To start the backend and client together:
+
+```powershell
+.\scripts\start-all.ps1
+```
+
+The script checks `127.0.0.1:8000` first. If the backend is already running, it only starts the client. If the backend is not running, it starts the backend in the background and then opens the client.
+
+Dry-run mode is available for script verification without opening the app:
+
+```powershell
+.\scripts\start-all.ps1 -DryRun
+```
+
 Backend translation provider selection:
 
 ```powershell

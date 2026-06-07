@@ -18,7 +18,7 @@ Current stage:
 
 ## Manual Hotkey Check
 
-1. Start the client with `.\scripts\run-client.ps1`.
+1. Start the client with `.\scripts\run-client.ps1`, or start both backend and client with `.\scripts\start-all.ps1`.
 2. Keep the client running.
 3. Press `F1`.
 4. Confirm the window shows `已识别 F1：准备截图。`
@@ -71,20 +71,26 @@ Current stage:
 
 ## Manual Client Translation Check
 
-1. Start the backend with `.\scripts\run-server.ps1`.
-2. Open a second PowerShell window.
-3. Run `cd "C:\Users\qq910025429\Documents\Screenshot translation"`.
-4. Start the client with `.\scripts\run-client.ps1`.
-5. Press `F3` before taking a screenshot.
-6. Confirm the client event log shows `还没有可翻译的截图，请先按 F1 截图。`
-7. Press `F1`.
-8. Drag a rectangle and release the mouse.
-9. Press `F3`.
-10. Confirm the client event log immediately shows `正在翻译...`.
-11. Confirm the client window stays usable while the request is running.
-12. Confirm the client event log shows `翻译结果：...`, a `文本块 ... bbox=...` line, `已贴出翻译截图：...`, and `翻译请求完成。`
-13. Confirm the client `请求 ID` field updates to the latest request ID, such as `mock_...` or `openai_compatible_...`.
-14. Confirm a new pinned screenshot appears with translated text drawn over the original screenshot.
+1. Start both backend and client with `.\scripts\start-all.ps1`.
+2. Press `F3` before taking a screenshot.
+3. Confirm the client event log shows `还没有可翻译的截图，请先按 F1 截图。`
+4. Press `F1`.
+5. Drag a rectangle and release the mouse.
+6. Press `F3`.
+7. Confirm the client event log immediately shows `正在翻译...`.
+8. Confirm the client window stays usable while the request is running.
+9. Confirm the client event log shows `翻译结果：...`, a `文本块 ... bbox=...` line, `已贴出翻译截图：...`, and `翻译请求完成。`
+10. Confirm the client `请求 ID` field updates to the latest request ID, such as `mock_...` or `openai_compatible_...`.
+11. Confirm a new pinned screenshot appears with translated text drawn over the original screenshot.
+
+## Manual One-Click Startup Check
+
+1. Make sure the project folder is open in PowerShell.
+2. Run `.\scripts\start-all.ps1`.
+3. If the backend is not running, confirm the script says it is preparing to start the backend.
+4. If the backend is already running, run the script again and confirm it says the backend is already running.
+5. Confirm the client opens and still shows `连接状态`, `服务类型`, `真实 API`, and `请求 ID`.
+6. Confirm `.\scripts\run-client.ps1` and `.\scripts\run-server.ps1` still work if you want to start them separately.
 
 ## Manual Client Settings Check
 
