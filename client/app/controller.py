@@ -5,9 +5,9 @@ from collections.abc import Callable
 from typing import Protocol
 
 from client.app.hotkeys import HotkeyAction, describe_hotkey_action
-from client.app.pinboard.pin_manager import PinManager
 from client.app.screenshot.capture import CapturedScreenshot, ScreenCapture, ScreenRegion
 from client.app.state import ClientState
+from client.app.translation.client import ScreenshotTranslationClient, TranslationResult
 
 
 logger = logging.getLogger(__name__)
@@ -34,6 +34,9 @@ class ClientController:
         selection_factory: Callable[[], ManualSelectionSession],
         screen_capture: ScreenCapture,
         pin_manager: ScreenshotPinManager,
+        translation_client: ScreenshotTranslationClient,
+        target_language: str,
+        client_version: str,
     ) -> None:
         self._state = state
         self._message_sink = message_sink
@@ -41,6 +44,9 @@ class ClientController:
         self._selection_factory = selection_factory
         self._screen_capture = screen_capture
         self._pin_manager = pin_manager
+        self._translation_client = translation_client
+        self._target_language = target_language
+        self._client_version = client_version
         self._active_selection: ManualSelectionSession | None = None
 
     def handle_hotkey_action(self, action: HotkeyAction) -> None:
@@ -52,6 +58,8 @@ class ClientController:
             self._start_capture_selection()
         elif action is HotkeyAction.PIN:
             self._pin_latest_screenshot()
+        elif action is HotkeyAction.TRANSLATE:
+            self._translate_latest_screenshot()
 
     def _start_capture_selection(self) -> None:
         if self._active_selection is not None:
@@ -104,6 +112,40 @@ class ClientController:
         self._set_status(message)
         self._log(message)
 
+    def _translate_latest_screenshot(self) -> None:
+        screenshot = self._state.latest_screenshot
+        if screenshot is None:
+            message = "No screenshot available to translate. Press F1 first."
+            self._set_status(message)
+            self._log(message)
+            return
+
+        self._set_status("Uploading screenshot for mock translation...")
+        self._log("Uploading screenshot for mock translation...")
+
+        try:
+            result = self._translation_client.translate_image(
+                screenshot=screenshot,
+                target_language=self._target_language,
+                client_version=self._client_version,
+            )
+        except Exception as exc:
+            logger.exception("Translation request failed")
+            self._set_status("Translation request failed.")
+            self._log(f"Translation request failed: {exc}")
+            return
+
+        self._state.latest_translation_request_id = result.request_id
+        summary = self._format_translation_summary(result)
+        self._set_status(summary)
+        self._log(summary)
+        for block in result.blocks:
+            self._log(
+                f"Block {block.id}: bbox={block.bbox}, "
+                f"translated_text={block.translated_text}"
+            )
+        self._log("Translation request completed.")
+
     def _clear_active_selection(self) -> None:
         self._active_selection = None
 
@@ -116,3 +158,11 @@ class ClientController:
     @staticmethod
     def _format_captured_message(screenshot: CapturedScreenshot) -> str:
         return f"Screenshot captured: {screenshot.width} x {screenshot.height} px."
+
+    @staticmethod
+    def _format_translation_summary(result: TranslationResult) -> str:
+        return (
+            f"Translation result: {result.request_id}, "
+            f"{result.image_width} x {result.image_height} px, "
+            f"{len(result.blocks)} block(s)."
+        )

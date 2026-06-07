@@ -8,10 +8,10 @@ Current stage:
 - The desktop client listens for `F1`, `F2`, and `F3`.
 - `F1` opens manual screenshot selection.
 - `F2` pins the latest screenshot as a frameless always-on-top window.
-- `F3` still shows a placeholder action only.
+- `F3` uploads the latest screenshot to the mock backend translation endpoint.
 - Triggered actions are shown in the client window status area and event log.
 - The backend can start and respond to `/health`.
-- Translation is not available yet.
+- Translation overlay rendering is not available yet.
 
 ## Manual Hotkey Check
 
@@ -59,3 +59,16 @@ Current stage:
 6. Set `target_language` to `zh-CN`.
 7. Click `Execute`.
 8. Confirm the response contains `request_id`, `image_width`, `image_height`, and one mock block with `translated_text`.
+
+## Manual Client Translation Check
+
+1. Start the backend with `.\scripts\run-server.ps1`.
+2. Open a second PowerShell window.
+3. Run `cd "C:\Users\qq910025429\Documents\Screenshot translation"`.
+4. Start the client with `.\scripts\run-client.ps1`.
+5. Press `F3` before taking a screenshot.
+6. Confirm the client event log shows `No screenshot available to translate. Press F1 first.`
+7. Press `F1`.
+8. Drag a rectangle and release the mouse.
+9. Press `F3`.
+10. Confirm the client event log shows `Translation result: mock_...`, a `Block ... bbox=...` line, and `Translation request completed.`

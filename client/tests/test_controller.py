@@ -4,6 +4,7 @@ from client.app.controller import ClientController
 from client.app.hotkeys import HotkeyAction
 from client.app.screenshot.capture import CapturedScreenshot, ScreenRegion
 from client.app.state import ClientState
+from client.app.translation.client import TranslationBlock, TranslationResult
 
 
 class FakeSelectionSession:
@@ -40,6 +41,35 @@ class FakePinManager:
         self.pinned_screenshots.append(screenshot)
 
 
+class FakeTranslationClient:
+    def __init__(self) -> None:
+        self.calls: list[tuple[CapturedScreenshot, str, str]] = []
+
+    def translate_image(
+        self,
+        screenshot: CapturedScreenshot,
+        target_language: str,
+        client_version: str,
+    ) -> TranslationResult:
+        self.calls.append((screenshot, target_language, client_version))
+        return TranslationResult(
+            request_id="mock_123",
+            source_language="auto",
+            target_language=target_language,
+            image_width=screenshot.width,
+            image_height=screenshot.height,
+            blocks=[
+                TranslationBlock(
+                    id="block-1",
+                    bbox=[10, 20, 80, 24],
+                    source_text="Mock source text",
+                    translated_text="模拟翻译文本",
+                    confidence=0.99,
+                )
+            ],
+        )
+
+
 def create_controller(
     state: ClientState,
     messages: list[str],
@@ -47,6 +77,9 @@ def create_controller(
     session: FakeSelectionSession | None = None,
     capture: FakeCapture | None = None,
     pin_manager: FakePinManager | None = None,
+    translation_client: FakeTranslationClient | None = None,
+    target_language: str = "zh-CN",
+    client_version: str = "0.1.0",
 ) -> ClientController:
     return ClientController(
         state=state,
@@ -55,6 +88,9 @@ def create_controller(
         selection_factory=lambda: session or FakeSelectionSession(),
         screen_capture=capture or FakeCapture(),
         pin_manager=pin_manager or FakePinManager(),
+        translation_client=translation_client or FakeTranslationClient(),
+        target_language=target_language,
+        client_version=client_version,
     )
 
 
@@ -143,3 +179,54 @@ def test_pin_hotkey_pins_latest_screenshot():
     assert pin_manager.pinned_screenshots == [screenshot]
     assert statuses[-1] == "Pinned screenshot: 200 x 100 px."
     assert messages[-1] == "Pinned screenshot: 200 x 100 px."
+
+
+def test_translate_hotkey_without_screenshot_prompts_for_capture_first():
+    state = ClientState()
+    messages: list[str] = []
+    statuses: list[str] = []
+    translation_client = FakeTranslationClient()
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        statuses=statuses,
+        translation_client=translation_client,
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+
+    assert translation_client.calls == []
+    assert statuses[-1] == "No screenshot available to translate. Press F1 first."
+    assert messages[-1] == "No screenshot available to translate. Press F1 first."
+
+
+def test_translate_hotkey_uploads_latest_screenshot_and_logs_blocks():
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=1, y=2, width=120, height=80),
+        width=120,
+        height=80,
+        png_bytes=b"png",
+    )
+    state = ClientState(latest_screenshot=screenshot)
+    messages: list[str] = []
+    statuses: list[str] = []
+    translation_client = FakeTranslationClient()
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        statuses=statuses,
+        translation_client=translation_client,
+        target_language="zh-CN",
+        client_version="0.1.0",
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+
+    assert translation_client.calls == [(screenshot, "zh-CN", "0.1.0")]
+    assert state.latest_translation_request_id == "mock_123"
+    assert statuses[-1] == "Translation result: mock_123, 120 x 80 px, 1 block(s)."
+    assert messages[-3:] == [
+        "Translation result: mock_123, 120 x 80 px, 1 block(s).",
+        "Block block-1: bbox=[10, 20, 80, 24], translated_text=模拟翻译文本",
+        "Translation request completed.",
+    ]

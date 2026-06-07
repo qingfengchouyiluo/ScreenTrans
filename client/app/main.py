@@ -11,6 +11,7 @@ from client.app.pinboard.pin_manager import PinManager
 from client.app.screenshot.capture import MssScreenCapture
 from client.app.screenshot.selector import QtManualSelectionSession
 from client.app.state import ClientState
+from client.app.translation.client import TranslationApiClient
 from client.app.ui.tray import ClientMainWindow, create_tray_icon
 
 
@@ -62,6 +63,9 @@ def run_app() -> int:
         selection_factory=QtManualSelectionSession,
         screen_capture=MssScreenCapture(),
         pin_manager=PinManager(),
+        translation_client=TranslationApiClient(config.backend_url),
+        target_language=config.target_language,
+        client_version=config.app_version,
     )
     bridge = HotkeyBridge()
     bridge.action_received.connect(controller.handle_hotkey_action)

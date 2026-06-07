@@ -1,0 +1,89 @@
+from __future__ import annotations
+
+import httpx
+
+from client.app.screenshot.capture import CapturedScreenshot, ScreenRegion
+from client.app.translation.client import TranslationApiClient
+
+
+def test_translation_api_client_uploads_screenshot_and_parses_blocks():
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        content = request.content
+        assert b"target_language" in content
+        assert b"zh-CN" in content
+        assert b"screenshot.png" in content
+        return httpx.Response(
+            200,
+            json={
+                "request_id": "mock_123",
+                "source_language": "auto",
+                "target_language": "zh-CN",
+                "image_width": 120,
+                "image_height": 80,
+                "blocks": [
+                    {
+                        "id": "block-1",
+                        "bbox": [12, 16, 96, 24],
+                        "source_text": "Mock source text",
+                        "translated_text": "模拟翻译文本",
+                        "confidence": 0.99,
+                    }
+                ],
+            },
+        )
+
+    http_client = httpx.Client(transport=httpx.MockTransport(handler))
+    api_client = TranslationApiClient(
+        backend_url="http://127.0.0.1:8000",
+        http_client=http_client,
+    )
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=0, y=0, width=120, height=80),
+        width=120,
+        height=80,
+        png_bytes=b"fake-png",
+    )
+
+    result = api_client.translate_image(
+        screenshot=screenshot,
+        target_language="zh-CN",
+        client_version="0.1.0",
+    )
+
+    assert requests[0].url == "http://127.0.0.1:8000/v1/translate-image"
+    assert result.request_id == "mock_123"
+    assert result.image_width == 120
+    assert result.image_height == 80
+    assert result.blocks[0].bbox == [12, 16, 96, 24]
+    assert result.blocks[0].translated_text == "模拟翻译文本"
+
+
+def test_translation_api_client_raises_clear_error_for_server_failure():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, text="backend failed")
+
+    api_client = TranslationApiClient(
+        backend_url="http://127.0.0.1:8000/",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=0, y=0, width=1, height=1),
+        width=1,
+        height=1,
+        png_bytes=b"fake-png",
+    )
+
+    try:
+        api_client.translate_image(
+            screenshot=screenshot,
+            target_language="en",
+            client_version="0.1.0",
+        )
+    except RuntimeError as exc:
+        assert "Translation request failed with status 500" in str(exc)
+    else:
+        raise AssertionError("Expected translation failure")
+
