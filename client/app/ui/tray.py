@@ -26,7 +26,12 @@ from PySide6.QtWidgets import (
 )
 
 from client.app.config import ClientConfig, TARGET_LANGUAGE_OPTIONS
-from client.app.hotkeys import HotkeyAction, describe_hotkey_action
+from client.app.hotkeys import (
+    HotkeyAction,
+    HotkeyMap,
+    SUPPORTED_FUNCTION_HOTKEYS,
+    describe_hotkey_action,
+)
 from client.app.translation.client import BackendHealth
 from shared.local_server_config import LocalServerConfig
 
@@ -62,6 +67,7 @@ def load_screentrans_icon() -> QIcon:
 class ClientMainWindow(QMainWindow):
     target_language_changed = Signal(str)
     api_config_save_requested = Signal(object)
+    hotkeys_save_requested = Signal(object)
     backend_test_requested = Signal()
     readme_open_requested = Signal(object)
 
@@ -99,6 +105,30 @@ class ClientMainWindow(QMainWindow):
 
         settings_layout = QFormLayout()
         settings_layout.addRow("目标语言", self.target_language_combo)
+
+        self.capture_hotkey_combo = self._create_hotkey_combo(config.hotkeys.capture)
+        self.pin_hotkey_combo = self._create_hotkey_combo(config.hotkeys.pin)
+        self.translate_hotkey_combo = self._create_hotkey_combo(
+            config.hotkeys.translate
+        )
+        self.save_hotkeys_button = QPushButton("保存热键")
+        self.save_hotkeys_button.clicked.connect(self._save_hotkeys_clicked)
+        self.restore_default_hotkeys_button = QPushButton("恢复默认热键")
+        self.restore_default_hotkeys_button.clicked.connect(
+            self._restore_default_hotkeys_clicked
+        )
+
+        hotkey_buttons_layout = QHBoxLayout()
+        hotkey_buttons_layout.addWidget(self.save_hotkeys_button)
+        hotkey_buttons_layout.addWidget(self.restore_default_hotkeys_button)
+
+        hotkey_layout = QFormLayout()
+        hotkey_layout.addRow("截图", self.capture_hotkey_combo)
+        hotkey_layout.addRow("贴图", self.pin_hotkey_combo)
+        hotkey_layout.addRow("翻译", self.translate_hotkey_combo)
+        hotkey_layout.addRow("", hotkey_buttons_layout)
+        hotkey_group = QGroupBox("热键设置")
+        hotkey_group.setLayout(hotkey_layout)
 
         self.api_provider_combo = QComboBox()
         for provider, label in [
@@ -186,6 +216,7 @@ class ClientMainWindow(QMainWindow):
         layout.addWidget(self.status_label)
         layout.addWidget(self.setup_status_label)
         layout.addLayout(settings_layout)
+        layout.addWidget(hotkey_group)
         layout.addWidget(api_group)
         layout.addWidget(help_group)
         layout.addLayout(backend_status_layout)
@@ -206,6 +237,13 @@ class ClientMainWindow(QMainWindow):
 
     def current_target_language(self) -> str:
         return str(self.target_language_combo.currentData())
+
+    def current_hotkeys(self) -> HotkeyMap:
+        return HotkeyMap(
+            capture=str(self.capture_hotkey_combo.currentData()),
+            pin=str(self.pin_hotkey_combo.currentData()),
+            translate=str(self.translate_hotkey_combo.currentData()),
+        )
 
     def set_backend_provider(self, provider: str) -> None:
         self.provider_label.setText(provider)
@@ -270,6 +308,29 @@ class ClientMainWindow(QMainWindow):
 
     def _target_language_index_changed(self, _index: int) -> None:
         self.target_language_changed.emit(self.current_target_language())
+
+    def _create_hotkey_combo(self, selected_hotkey: str) -> QComboBox:
+        combo = QComboBox()
+        for hotkey in SUPPORTED_FUNCTION_HOTKEYS:
+            combo.addItem(hotkey, hotkey)
+        self._set_hotkey_combo_value(combo, selected_hotkey)
+        return combo
+
+    def _set_hotkey_combo_value(self, combo: QComboBox, hotkey: str) -> None:
+        index = combo.findData(hotkey)
+        if index < 0:
+            index = combo.findData("F1")
+        combo.setCurrentIndex(index)
+
+    def _save_hotkeys_clicked(self) -> None:
+        self.hotkeys_save_requested.emit(self.current_hotkeys())
+
+    def _restore_default_hotkeys_clicked(self) -> None:
+        defaults = HotkeyMap()
+        self._set_hotkey_combo_value(self.capture_hotkey_combo, defaults.capture)
+        self._set_hotkey_combo_value(self.pin_hotkey_combo, defaults.pin)
+        self._set_hotkey_combo_value(self.translate_hotkey_combo, defaults.translate)
+        self.hotkeys_save_requested.emit(defaults)
 
     def current_api_config(self) -> LocalServerConfig:
         return LocalServerConfig(

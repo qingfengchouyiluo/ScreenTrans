@@ -6,14 +6,21 @@ from pathlib import Path
 import sys
 
 from client.app.config import load_config
+from client.app.config import save_hotkeys
 from client.app.config import save_target_language
 from client.app.config import TARGET_LANGUAGE_OPTIONS
 from client.app.controller import ClientController
-from client.app.hotkeys import HotkeyRegistry
+from client.app.hotkeys import (
+    HotkeyAction,
+    HotkeyMap,
+    HotkeyRegistrationResult,
+    HotkeyRegistry,
+)
 from client.app.pinboard.pin_manager import PinManager
 from client.app.pinboard.preview_manager import PreviewManager
 from client.app.screenshot.capture import MssScreenCapture
 from client.app.screenshot.selector import QtManualSelectionSession
+from client.app.single_instance import SingleInstanceLock
 from client.app.state import ClientState
 from client.app.translation.client import TranslationApiClient
 from client.app.translation.renderer import TranslationOverlayRenderer
@@ -23,6 +30,12 @@ from shared.local_server_config import save_local_server_config
 
 
 logger = logging.getLogger(__name__)
+
+HOTKEY_ACTION_LABELS = {
+    HotkeyAction.CAPTURE: "截图",
+    HotkeyAction.PIN: "贴图",
+    HotkeyAction.TRANSLATE: "翻译",
+}
 
 
 def configure_logging() -> None:
@@ -56,6 +69,11 @@ def run_app() -> int:
 
     configure_logging()
     config = load_config()
+    instance_lock = SingleInstanceLock()
+    if not instance_lock.acquire():
+        print("ScreenTrans 客户端已经在运行，本次不会重复启动。")
+        return 0
+
     app = QApplication(sys.argv)
     app.setApplicationName(config.app_name)
     app.setApplicationVersion(config.app_version)
@@ -148,18 +166,51 @@ def run_app() -> int:
     bridge = HotkeyBridge()
     bridge.action_received.connect(controller.handle_hotkey_action)
 
-    registry = HotkeyRegistry(on_action=bridge.action_received.emit)
-    app.aboutToQuit.connect(registry.stop)
+    active_registry: dict[str, HotkeyRegistry | None] = {"registry": None}
 
-    try:
-        registry.start()
-        window.record_system_message("全局热键已注册：F1、F2、F3。")
-    except Exception as exc:
-        logger.exception("Unable to register global hotkeys")
-        window.record_system_message(f"全局热键不可用：{exc}")
+    def stop_active_hotkey_registry() -> None:
+        registry = active_registry["registry"]
+        if registry is not None:
+            registry.stop()
+
+    def start_hotkey_registry(hotkeys: HotkeyMap) -> None:
+        stop_active_hotkey_registry()
+        registry = HotkeyRegistry(
+            on_action=bridge.action_received.emit,
+            hotkeys=hotkeys,
+        )
+        active_registry["registry"] = registry
+        try:
+            result = registry.start()
+        except Exception as exc:
+            logger.exception("Unable to register global hotkeys")
+            window.record_system_message(f"全局热键不可用：{exc}")
+            return
+
+        _record_hotkey_registration_result(window.record_system_message, result)
+
+    def handle_hotkeys_save(hotkeys: HotkeyMap) -> None:
+        try:
+            save_hotkeys(config.settings_path, hotkeys)
+        except Exception as exc:
+            logger.exception("Unable to save hotkeys")
+            window.record_system_message(f"保存热键失败：{exc}")
+            return
+
+        window.record_system_message(
+            "热键设置已保存："
+            f"截图={hotkeys.capture}；贴图={hotkeys.pin}；翻译={hotkeys.translate}。"
+        )
+        start_hotkey_registry(hotkeys)
+
+    app.aboutToQuit.connect(stop_active_hotkey_registry)
+    app.aboutToQuit.connect(instance_lock.release)
+    window.hotkeys_save_requested.connect(handle_hotkeys_save)
+    start_hotkey_registry(config.hotkeys)
 
     window.hotkey_bridge = bridge
-    window.hotkey_registry = registry
+    window.hotkey_registry_holder = active_registry
+    window.client_instance_lock = instance_lock
     window.client_state = state
     window.client_controller = controller
 
@@ -169,7 +220,27 @@ def run_app() -> int:
 
     window.show()
     QTimer.singleShot(0, refresh_backend_health)
-    return app.exec()
+    exit_code = app.exec()
+    instance_lock.release()
+    return exit_code
+
+
+def _record_hotkey_registration_result(
+    record_message,
+    result: HotkeyRegistrationResult,
+) -> None:
+    if result.registered:
+        parts = [
+            f"{HOTKEY_ACTION_LABELS[action]}={hotkey}"
+            for action, hotkey in result.registered.items()
+        ]
+        record_message(f"全局热键已注册：{'；'.join(parts)}。")
+    else:
+        record_message("没有可用的全局热键，请检查热键设置。")
+
+    for error in result.errors:
+        label = HOTKEY_ACTION_LABELS[error.action]
+        record_message(f"{label}热键 {error.hotkey} 注册失败：{error.message}")
 
 
 def build_parser() -> argparse.ArgumentParser:

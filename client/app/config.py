@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import os
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from client.app.settings.defaults import DEFAULT_BACKEND_URL, DEFAULT_TARGET_LANGUAGE
 from client.app.settings.store import default_settings_path, load_user_settings
 from client.app.settings.store import save_user_settings
+from client.app.hotkeys import HotkeyMap, normalize_function_hotkey
 from shared.local_server_config import (
     LocalServerConfig,
     default_local_server_config_path,
@@ -33,6 +34,7 @@ class ClientConfig:
     local_server_config_path: Path
     local_server_config: LocalServerConfig
     help_readme_path: Path
+    hotkeys: HotkeyMap = field(default_factory=HotkeyMap)
 
 
 def load_config(settings_path: Path | None = None) -> ClientConfig:
@@ -58,6 +60,7 @@ def load_config(settings_path: Path | None = None) -> ClientConfig:
         local_server_config_path=local_config_path,
         local_server_config=load_local_server_config(local_config_path),
         help_readme_path=default_help_readme_path(local_config_path),
+        hotkeys=normalize_hotkey_map(stored.get("hotkeys", {})),
     )
 
 
@@ -75,6 +78,36 @@ def normalize_target_language(language: object) -> str:
 def save_target_language(settings_path: Path, target_language: str) -> None:
     settings = load_user_settings(settings_path)
     settings["target_language"] = normalize_target_language(target_language)
+    save_user_settings(settings_path, settings)
+
+
+def normalize_hotkey_map(value: object) -> HotkeyMap:
+    if not isinstance(value, dict):
+        return HotkeyMap()
+
+    capture = normalize_function_hotkey(value.get("capture"))
+    pin = normalize_function_hotkey(value.get("pin"))
+    translate = normalize_function_hotkey(value.get("translate"))
+    if capture is None or pin is None or translate is None:
+        return HotkeyMap()
+
+    return HotkeyMap(capture=capture, pin=pin, translate=translate)
+
+
+def save_hotkeys(settings_path: Path, hotkeys: HotkeyMap) -> None:
+    normalized = normalize_hotkey_map(
+        {
+            "capture": hotkeys.capture,
+            "pin": hotkeys.pin,
+            "translate": hotkeys.translate,
+        }
+    )
+    settings = load_user_settings(settings_path)
+    settings["hotkeys"] = {
+        "capture": normalized.capture,
+        "pin": normalized.pin,
+        "translate": normalized.translate,
+    }
     save_user_settings(settings_path, settings)
 
 

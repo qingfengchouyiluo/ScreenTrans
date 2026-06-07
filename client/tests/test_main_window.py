@@ -6,6 +6,7 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication, QCheckBox, QGroupBox, QLineEdit, QPushButton
 
 from client.app.config import ClientConfig
+from client.app.hotkeys import HotkeyMap
 from client.app.translation.client import BackendHealth
 from client.app.ui.tray import ClientMainWindow, create_tray_icon, load_screentrans_icon
 from shared.local_server_config import LocalServerConfig
@@ -100,6 +101,73 @@ def test_main_window_emits_api_config_save_and_backend_test_signals(tmp_path):
         app.processEvents()
 
 
+def test_main_window_exposes_hotkey_settings_and_emits_save_signal(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.1.0",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=Path(tmp_path / "server.local.ps1"),
+        local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
+        hotkeys=HotkeyMap(capture="F5", pin="F6", translate="F7"),
+    )
+    window = ClientMainWindow(config)
+    saved_hotkeys: list[HotkeyMap] = []
+    window.hotkeys_save_requested.connect(saved_hotkeys.append)
+
+    try:
+        assert window.current_hotkeys() == HotkeyMap(
+            capture="F5",
+            pin="F6",
+            translate="F7",
+        )
+
+        capture_index = window.capture_hotkey_combo.findData("F8")
+        pin_index = window.pin_hotkey_combo.findData("F9")
+        translate_index = window.translate_hotkey_combo.findData("F10")
+        window.capture_hotkey_combo.setCurrentIndex(capture_index)
+        window.pin_hotkey_combo.setCurrentIndex(pin_index)
+        window.translate_hotkey_combo.setCurrentIndex(translate_index)
+        window.save_hotkeys_button.click()
+
+        assert saved_hotkeys == [
+            HotkeyMap(capture="F8", pin="F9", translate="F10")
+        ]
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_main_window_restores_default_hotkeys_and_emits_save_signal(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.1.0",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=Path(tmp_path / "server.local.ps1"),
+        local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
+        hotkeys=HotkeyMap(capture="F8", pin="F9", translate="F10"),
+    )
+    window = ClientMainWindow(config)
+    saved_hotkeys: list[HotkeyMap] = []
+    window.hotkeys_save_requested.connect(saved_hotkeys.append)
+
+    try:
+        window.restore_default_hotkeys_button.click()
+
+        assert window.current_hotkeys() == HotkeyMap()
+        assert saved_hotkeys == [HotkeyMap()]
+    finally:
+        window.close()
+        app.processEvents()
+
+
 def test_main_window_uses_chinese_interface_text(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
@@ -124,8 +192,11 @@ def test_main_window_uses_chinese_interface_text(tmp_path):
         assert window.status_label.text() == "就绪。"
         assert window.windowTitle() == "ScreenTrans"
         assert "API 配置" in group_titles
+        assert "热键设置" in group_titles
         assert "首次使用提示" in group_titles
         assert {
+            "保存热键",
+            "恢复默认热键",
             "保存 API 配置",
             "测试后端",
             "复制配置路径",

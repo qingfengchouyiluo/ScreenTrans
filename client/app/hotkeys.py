@@ -27,6 +27,19 @@ class HotkeyMap:
     translate: str = "F3"
 
 
+@dataclass(frozen=True)
+class HotkeyRegistrationError:
+    action: HotkeyAction
+    hotkey: str
+    message: str
+
+
+@dataclass(frozen=True)
+class HotkeyRegistrationResult:
+    registered: dict[HotkeyAction, str]
+    errors: tuple[HotkeyRegistrationError, ...] = ()
+
+
 class HotkeyListener(Protocol):
     def start(self) -> None: ...
 
@@ -39,6 +52,13 @@ ListenerFactory = Callable[[dict[str, Callable[[], None]]], HotkeyListener]
 _FUNCTION_KEY_VK_CODES = {
     f"<f{index}>": 0x6F + index
     for index in range(1, 25)
+}
+SUPPORTED_FUNCTION_HOTKEYS = tuple(f"F{index}" for index in range(1, 25))
+
+_HOTKEY_ACTION_LABELS = {
+    HotkeyAction.CAPTURE: "截图",
+    HotkeyAction.PIN: "贴图",
+    HotkeyAction.TRANSLATE: "翻译",
 }
 
 
@@ -60,6 +80,24 @@ def _to_pynput_hotkey(hotkey: str) -> str:
         return f"<{compact}>"
 
     return compact
+
+
+def normalize_function_hotkey(hotkey: object) -> str | None:
+    if not isinstance(hotkey, str):
+        return None
+
+    compact = hotkey.strip().upper().replace(" ", "")
+    if compact.startswith("<") and compact.endswith(">"):
+        compact = compact[1:-1].upper()
+
+    if not compact.startswith("F") or not compact[1:].isdigit():
+        return None
+
+    index = int(compact[1:])
+    if index < 1 or index > 24:
+        return None
+
+    return f"F{index}"
 
 
 def _create_pynput_listener(mapping: dict[str, Callable[[], None]]) -> HotkeyListener:
@@ -256,39 +294,140 @@ class HotkeyRegistry:
         self.hotkeys = hotkeys or HotkeyMap()
         self._on_action = on_action
         self._listener_factory = listener_factory
-        self._listener: HotkeyListener | None = None
+        self._listeners: list[HotkeyListener] = []
+        self._last_result = HotkeyRegistrationResult(registered={})
         self.is_running = False
 
-    def start(self) -> None:
+    def start(self) -> HotkeyRegistrationResult:
         if self.is_running:
-            return
+            return self._last_result
 
-        self._listener = self._listener_factory(self._build_mapping())
-        self._listener.start()
+        entries, errors = self._build_valid_entries()
+        if not entries:
+            result = HotkeyRegistrationResult(registered={}, errors=tuple(errors))
+            self._last_result = result
+            return result
+
+        mapping = {
+            entry["pynput_hotkey"]: self._make_callback(entry["action"])
+            for entry in entries
+        }
+
+        try:
+            listener = self._listener_factory(mapping)
+            listener.start()
+        except Exception:
+            logger.exception("Combined global hotkey registration failed")
+            result = self._start_individual_listeners(entries, errors)
+            self._last_result = result
+            self.is_running = bool(result.registered)
+            return result
+
+        self._listeners = [listener]
         self.is_running = True
-        logger.info("Global hotkeys registered: %s", self.hotkeys)
+        result = HotkeyRegistrationResult(
+            registered={
+                entry["action"]: entry["display_hotkey"]
+                for entry in entries
+            },
+            errors=tuple(errors),
+        )
+        self._last_result = result
+        logger.info("Global hotkeys registered: %s", result.registered)
+        return result
 
     def stop(self) -> None:
         if not self.is_running:
             return
 
-        if self._listener is not None:
-            self._listener.stop()
-            self._listener = None
+        for listener in self._listeners:
+            listener.stop()
 
+        self._listeners = []
         self.is_running = False
         logger.info("Global hotkeys released")
 
-    def _build_mapping(self) -> dict[str, Callable[[], None]]:
-        return {
-            _to_pynput_hotkey(self.hotkeys.capture): self._make_callback(
-                HotkeyAction.CAPTURE
-            ),
-            _to_pynput_hotkey(self.hotkeys.pin): self._make_callback(HotkeyAction.PIN),
-            _to_pynput_hotkey(self.hotkeys.translate): self._make_callback(
-                HotkeyAction.TRANSLATE
-            ),
-        }
+    def _build_valid_entries(self) -> tuple[list[dict], list[HotkeyRegistrationError]]:
+        entries: list[dict] = []
+        errors: list[HotkeyRegistrationError] = []
+        used_hotkeys: dict[str, HotkeyAction] = {}
+
+        for action, raw_hotkey in (
+            (HotkeyAction.CAPTURE, self.hotkeys.capture),
+            (HotkeyAction.PIN, self.hotkeys.pin),
+            (HotkeyAction.TRANSLATE, self.hotkeys.translate),
+        ):
+            display_hotkey = normalize_function_hotkey(raw_hotkey)
+            if display_hotkey is None:
+                errors.append(
+                    HotkeyRegistrationError(
+                        action=action,
+                        hotkey=str(raw_hotkey),
+                        message="目前仅支持 F1 到 F24 作为全局热键。",
+                    )
+                )
+                continue
+
+            owner = used_hotkeys.get(display_hotkey)
+            if owner is not None:
+                owner_label = _HOTKEY_ACTION_LABELS[owner]
+                errors.append(
+                    HotkeyRegistrationError(
+                        action=action,
+                        hotkey=display_hotkey,
+                        message=f"{display_hotkey} 已经被{owner_label}占用。",
+                    )
+                )
+                continue
+
+            used_hotkeys[display_hotkey] = action
+            entries.append(
+                {
+                    "action": action,
+                    "display_hotkey": display_hotkey,
+                    "pynput_hotkey": _to_pynput_hotkey(display_hotkey),
+                }
+            )
+
+        return entries, errors
+
+    def _start_individual_listeners(
+        self,
+        entries: list[dict],
+        errors: list[HotkeyRegistrationError],
+    ) -> HotkeyRegistrationResult:
+        registered: dict[HotkeyAction, str] = {}
+        listeners: list[HotkeyListener] = []
+        registration_errors = list(errors)
+
+        for entry in entries:
+            mapping = {
+                entry["pynput_hotkey"]: self._make_callback(entry["action"]),
+            }
+            try:
+                listener = self._listener_factory(mapping)
+                listener.start()
+            except Exception as exc:
+                registration_errors.append(
+                    HotkeyRegistrationError(
+                        action=entry["action"],
+                        hotkey=entry["display_hotkey"],
+                        message=(
+                            "注册失败，可能被其他软件占用。"
+                            f"详情：{self._format_exception(exc)}"
+                        ),
+                    )
+                )
+                continue
+
+            listeners.append(listener)
+            registered[entry["action"]] = entry["display_hotkey"]
+
+        self._listeners = listeners
+        return HotkeyRegistrationResult(
+            registered=registered,
+            errors=tuple(registration_errors),
+        )
 
     def _make_callback(self, action: HotkeyAction) -> Callable[[], None]:
         def callback() -> None:
@@ -296,3 +435,10 @@ class HotkeyRegistry:
             self._on_action(action)
 
         return callback
+
+    @staticmethod
+    def _format_exception(exc: Exception) -> str:
+        message = str(exc).strip()
+        if message:
+            return message
+        return exc.__class__.__name__
