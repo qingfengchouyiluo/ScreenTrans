@@ -38,6 +38,14 @@ class PinManager:
         if destroyed is not None:
             destroyed.connect(lambda *args, pinned=window: self._remove_window(pinned))
 
+    def close_all(self) -> None:
+        for window in list(self._windows):
+            close = getattr(window, "close", None)
+            if close is not None:
+                close()
+
+        self._windows.clear()
+
     def _remove_window(self, window: object) -> None:
         if window in self._windows:
             self._windows.remove(window)

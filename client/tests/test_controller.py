@@ -161,6 +161,7 @@ def create_controller(
     target_language: str = "zh-CN",
     client_version: str = "0.1.0",
     translation_result_sink: Callable[[TranslationResult], None] | None = None,
+    state_changed_sink: Callable[[], None] | None = None,
 ) -> ClientController:
     return ClientController(
         state=state,
@@ -177,6 +178,7 @@ def create_controller(
         target_language=target_language,
         client_version=client_version,
         translation_result_sink=translation_result_sink,
+        state_changed_sink=state_changed_sink,
     )
 
 
@@ -210,6 +212,24 @@ def test_capture_hotkey_starts_selection_and_stores_screenshot():
         "截图完成：300 x 120 px。",
         "已显示截图预览。按 F2 贴图，或按 Esc 关闭预览。",
     ]
+
+
+def test_capture_hotkey_notifies_state_changed_after_screenshot():
+    state = ClientState()
+    messages: list[str] = []
+    session = FakeSelectionSession()
+    notifications: list[str] = []
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        session=session,
+        state_changed_sink=lambda: notifications.append("changed"),
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.CAPTURE)
+    session.on_selected(ScreenRegion(x=10, y=20, width=300, height=120))
+
+    assert notifications == ["changed"]
 
 
 def test_capture_cancel_logs_without_screenshot():
@@ -271,6 +291,27 @@ def test_pin_hotkey_pins_latest_screenshot():
     assert pin_manager.pinned_screenshots == [screenshot]
     assert statuses[-1] == "已贴出截图：200 x 100 px。"
     assert messages[-1] == "已贴出截图：200 x 100 px。"
+
+
+def test_pin_hotkey_notifies_state_changed_after_successful_pin():
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=1, y=2, width=200, height=100),
+        width=200,
+        height=100,
+        png_bytes=b"png",
+    )
+    state = ClientState(latest_screenshot=screenshot)
+    messages: list[str] = []
+    notifications: list[str] = []
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        state_changed_sink=lambda: notifications.append("changed"),
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.PIN)
+
+    assert notifications == ["changed"]
 
 
 def test_translate_hotkey_without_screenshot_prompts_for_capture_first():
@@ -343,6 +384,27 @@ def test_translate_hotkey_starts_background_task_then_pins_result():
         "已贴出翻译截图：120 x 80 px。",
         "翻译请求完成。",
     ]
+
+
+def test_translate_hotkey_notifies_state_changed_after_rendering_result():
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=1, y=2, width=120, height=80),
+        width=120,
+        height=80,
+        png_bytes=b"png",
+    )
+    state = ClientState(latest_screenshot=screenshot)
+    messages: list[str] = []
+    notifications: list[str] = []
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        state_changed_sink=lambda: notifications.append("changed"),
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+
+    assert notifications == ["changed"]
 
 
 def test_translate_hotkey_uses_updated_target_language():
