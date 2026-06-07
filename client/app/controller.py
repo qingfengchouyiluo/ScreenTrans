@@ -4,7 +4,6 @@ import logging
 from collections.abc import Callable
 from typing import Protocol
 
-from client.app.history import TranslationHistoryEntry
 from client.app.hotkeys import HotkeyAction, describe_hotkey_action
 from client.app.screenshot.capture import CapturedScreenshot, ScreenCapture, ScreenRegion
 from client.app.state import ClientState
@@ -52,7 +51,6 @@ class ClientController:
         target_language: str,
         client_version: str,
         translation_result_sink: Callable[[TranslationResult], None] | None = None,
-        provider_getter: Callable[[], str] | None = None,
         state_changed_sink: Callable[[], None] | None = None,
     ) -> None:
         self._state = state
@@ -68,7 +66,6 @@ class ClientController:
         self._target_language = target_language
         self._client_version = client_version
         self._translation_result_sink = translation_result_sink
-        self._provider_getter = provider_getter or (lambda: "未知")
         self._state_changed_sink = state_changed_sink
         self._active_selection: ManualSelectionSession | None = None
         self._translation_in_progress = False
@@ -232,14 +229,6 @@ class ClientController:
             return
 
         self._state.latest_translated_screenshot = translated_screenshot
-        self._state.add_translation_history(
-            TranslationHistoryEntry.from_translation(
-                original_screenshot=screenshot,
-                translated_screenshot=translated_screenshot,
-                result=result,
-                provider=self._current_provider(),
-            )
-        )
         pinned_message = (
             f"已贴出翻译截图："
             f"{translated_screenshot.width} x {translated_screenshot.height} px。"
@@ -267,10 +256,6 @@ class ClientController:
     def _notify_state_changed(self) -> None:
         if self._state_changed_sink is not None:
             self._state_changed_sink()
-
-    def _current_provider(self) -> str:
-        provider = self._provider_getter().strip()
-        return provider or "未知"
 
     @staticmethod
     def _format_captured_message(screenshot: CapturedScreenshot) -> str:

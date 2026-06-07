@@ -161,32 +161,24 @@ def create_controller(
     target_language: str = "zh-CN",
     client_version: str = "0.1.0",
     translation_result_sink: Callable[[TranslationResult], None] | None = None,
-    provider_getter: Callable[[], str] | None = None,
     state_changed_sink: Callable[[], None] | None = None,
 ) -> ClientController:
-    kwargs = {
-        "state": state,
-        "message_sink": messages.append,
-        "status_sink": (statuses if statuses is not None else []).append,
-        "selection_factory": lambda: session or FakeSelectionSession(),
-        "screen_capture": capture or FakeCapture(),
-        "pin_manager": pin_manager or FakePinManager(),
-        "preview_manager": preview_manager or FakePreviewManager(),
-        "translation_client": translation_client or FakeTranslationClient(),
-        "translation_renderer": translation_renderer or FakeTranslationRenderer(),
-        "translation_task_runner": translation_task_runner
-        or ImmediateTranslationTaskRunner(),
-        "target_language": target_language,
-        "client_version": client_version,
-        "translation_result_sink": translation_result_sink,
-    }
-    if provider_getter is not None:
-        kwargs["provider_getter"] = provider_getter
-    if state_changed_sink is not None:
-        kwargs["state_changed_sink"] = state_changed_sink
-
     return ClientController(
-        **kwargs,
+        state=state,
+        message_sink=messages.append,
+        status_sink=(statuses if statuses is not None else []).append,
+        selection_factory=lambda: session or FakeSelectionSession(),
+        screen_capture=capture or FakeCapture(),
+        pin_manager=pin_manager or FakePinManager(),
+        preview_manager=preview_manager or FakePreviewManager(),
+        translation_client=translation_client or FakeTranslationClient(),
+        translation_renderer=translation_renderer or FakeTranslationRenderer(),
+        translation_task_runner=translation_task_runner
+        or ImmediateTranslationTaskRunner(),
+        target_language=target_language,
+        client_version=client_version,
+        translation_result_sink=translation_result_sink,
+        state_changed_sink=state_changed_sink,
     )
 
 
@@ -220,6 +212,24 @@ def test_capture_hotkey_starts_selection_and_stores_screenshot():
         "截图完成：300 x 120 px。",
         "已显示截图预览。按 F2 贴图，或按 Esc 关闭预览。",
     ]
+
+
+def test_capture_hotkey_notifies_state_changed_after_screenshot():
+    state = ClientState()
+    messages: list[str] = []
+    session = FakeSelectionSession()
+    notifications: list[str] = []
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        session=session,
+        state_changed_sink=lambda: notifications.append("changed"),
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.CAPTURE)
+    session.on_selected(ScreenRegion(x=10, y=20, width=300, height=120))
+
+    assert notifications == ["changed"]
 
 
 def test_capture_cancel_logs_without_screenshot():
@@ -281,6 +291,27 @@ def test_pin_hotkey_pins_latest_screenshot():
     assert pin_manager.pinned_screenshots == [screenshot]
     assert statuses[-1] == "已贴出截图：200 x 100 px。"
     assert messages[-1] == "已贴出截图：200 x 100 px。"
+
+
+def test_pin_hotkey_notifies_state_changed_after_successful_pin():
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=1, y=2, width=200, height=100),
+        width=200,
+        height=100,
+        png_bytes=b"png",
+    )
+    state = ClientState(latest_screenshot=screenshot)
+    messages: list[str] = []
+    notifications: list[str] = []
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        state_changed_sink=lambda: notifications.append("changed"),
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.PIN)
+
+    assert notifications == ["changed"]
 
 
 def test_translate_hotkey_without_screenshot_prompts_for_capture_first():
@@ -355,7 +386,7 @@ def test_translate_hotkey_starts_background_task_then_pins_result():
     ]
 
 
-def test_translate_hotkey_records_in_memory_history_and_notifies_state_change():
+def test_translate_hotkey_notifies_state_changed_after_rendering_result():
     screenshot = CapturedScreenshot(
         region=ScreenRegion(x=1, y=2, width=120, height=80),
         width=120,
@@ -364,31 +395,16 @@ def test_translate_hotkey_records_in_memory_history_and_notifies_state_change():
     )
     state = ClientState(latest_screenshot=screenshot)
     messages: list[str] = []
-    state_changes: list[bool] = []
-    translation_renderer = FakeTranslationRenderer()
+    notifications: list[str] = []
     controller = create_controller(
         state=state,
         messages=messages,
-        translation_renderer=translation_renderer,
-        target_language="ja",
-        provider_getter=lambda: "openai_compatible",
-        state_changed_sink=lambda: state_changes.append(True),
+        state_changed_sink=lambda: notifications.append("changed"),
     )
 
     controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
 
-    assert len(state.translation_history) == 1
-    entry = state.translation_history[0]
-    assert entry.target_language == "ja"
-    assert entry.provider == "openai_compatible"
-    assert entry.request_id == "mock_123"
-    assert entry.screenshot_width == 120
-    assert entry.screenshot_height == 80
-    assert entry.block_count == 1
-    assert entry.translated_text == "Mock translated text"
-    assert entry.original_screenshot is screenshot
-    assert entry.translated_screenshot is translation_renderer.rendered_screenshot
-    assert state_changes
+    assert notifications == ["changed"]
 
 
 def test_translate_hotkey_uses_updated_target_language():

@@ -28,8 +28,14 @@ from PySide6.QtWidgets import (
 )
 
 from client.app.config import ClientConfig, TARGET_LANGUAGE_OPTIONS
-from client.app.hotkeys import HotkeyAction, describe_hotkey_action
+from client.app.hotkeys import (
+    HotkeyAction,
+    HotkeyMap,
+    SUPPORTED_FUNCTION_HOTKEYS,
+    describe_hotkey_action,
+)
 from client.app.translation.client import BackendHealth
+from client.app.translation.history import TranslationHistoryEntry
 from shared.local_server_config import LocalServerConfig
 
 
@@ -64,9 +70,9 @@ def load_screentrans_icon() -> QIcon:
 class ClientMainWindow(QMainWindow):
     target_language_changed = Signal(str)
     api_config_save_requested = Signal(object)
+    hotkeys_save_requested = Signal(object)
     backend_test_requested = Signal()
     readme_open_requested = Signal(object)
-    repin_translation_requested = Signal(object)
     pin_latest_requested = Signal()
     translate_latest_requested = Signal()
     close_all_pins_requested = Signal()
@@ -113,6 +119,32 @@ class ClientMainWindow(QMainWindow):
         translation_group = QGroupBox("翻译设置")
         translation_group.setObjectName("SectionGroup")
         translation_group.setLayout(settings_layout)
+
+        self.capture_hotkey_combo = self._create_hotkey_combo(config.hotkeys.capture)
+        self.pin_hotkey_combo = self._create_hotkey_combo(config.hotkeys.pin)
+        self.translate_hotkey_combo = self._create_hotkey_combo(
+            config.hotkeys.translate
+        )
+        self.save_hotkeys_button = QPushButton("保存热键")
+        self.save_hotkeys_button.clicked.connect(self._save_hotkeys_clicked)
+        self.restore_default_hotkeys_button = QPushButton("恢复默认热键")
+        self.restore_default_hotkeys_button.clicked.connect(
+            self._restore_default_hotkeys_clicked
+        )
+
+        hotkey_buttons_layout = QHBoxLayout()
+        hotkey_buttons_layout.setSpacing(8)
+        hotkey_buttons_layout.addWidget(self.save_hotkeys_button)
+        hotkey_buttons_layout.addWidget(self.restore_default_hotkeys_button)
+
+        hotkey_layout = QFormLayout()
+        hotkey_layout.addRow("截图", self.capture_hotkey_combo)
+        hotkey_layout.addRow("贴图", self.pin_hotkey_combo)
+        hotkey_layout.addRow("翻译", self.translate_hotkey_combo)
+        hotkey_layout.addRow("", hotkey_buttons_layout)
+        hotkey_group = QGroupBox("热键设置")
+        hotkey_group.setObjectName("SectionGroup")
+        hotkey_group.setLayout(hotkey_layout)
 
         self.api_provider_combo = QComboBox()
         for provider, label in [
@@ -212,6 +244,15 @@ class ClientMainWindow(QMainWindow):
         )
         backend_status_layout.addRow("请求 ID", self.request_id_label)
 
+        self._translation_history: list[TranslationHistoryEntry] = []
+        self.translation_history_view = QTextEdit()
+        self.translation_history_view.setReadOnly(True)
+        self.translation_history_view.setVisible(False)
+        self.copy_latest_translation_button = QPushButton("复制最近译文")
+        self.copy_latest_translation_button.clicked.connect(
+            self._copy_latest_translation_clicked
+        )
+
         self.event_log = QTextEdit()
         self.event_log.setReadOnly(True)
         self.event_log.setMinimumHeight(96)
@@ -224,10 +265,10 @@ class ClientMainWindow(QMainWindow):
         self.pinboard_page = self._build_pinboard_page()
         self.settings_page = self._build_settings_page(
             translation_group=translation_group,
+            hotkey_group=hotkey_group,
             api_group=self.api_group,
             help_group=help_group,
             backend_status_layout=backend_status_layout,
-            close_button=close_button,
         )
 
         self.page_stack = QStackedWidget()
@@ -252,7 +293,7 @@ class ClientMainWindow(QMainWindow):
         central.setLayout(layout)
         self.setCentralWidget(central)
         self._switch_page("首页")
-        self.set_translation_history([])
+        self.set_translation_history(config.translation_history)
         self.update_pinboard_status(
             screenshot=None,
             translated_screenshot=None,
@@ -271,6 +312,13 @@ class ClientMainWindow(QMainWindow):
 
     def current_target_language(self) -> str:
         return str(self.target_language_combo.currentData())
+
+    def current_hotkeys(self) -> HotkeyMap:
+        return HotkeyMap(
+            capture=str(self.capture_hotkey_combo.currentData()),
+            pin=str(self.pin_hotkey_combo.currentData()),
+            translate=str(self.translate_hotkey_combo.currentData()),
+        )
 
     def set_backend_provider(self, provider: str) -> None:
         self.provider_label.setText(provider)
@@ -336,21 +384,32 @@ class ClientMainWindow(QMainWindow):
         self.home_request_id_value_label.setText(request_id)
         self.pinboard_request_id_value_label.setText(request_id)
 
-    def record_system_message(self, message: str) -> None:
-        timestamp = datetime.now().strftime("%H:%M:%S")
-        self.event_log.append(f"[{timestamp}] {message}")
-
-    def set_translation_history(self, entries: list[object]) -> None:
+    def set_translation_history(
+        self,
+        entries: list[TranslationHistoryEntry],
+    ) -> None:
+        self._translation_history = list(entries[:10])
         self._clear_layout(self.history_items_layout)
         self.history_result_labels = []
-        self.history_repin_buttons = []
         self.history_copy_buttons = []
-        self.history_empty_label.setVisible(not entries)
-        self._update_home_recent_summary(entries)
+        self.history_empty_label.setVisible(not self._translation_history)
+        self._update_home_recent_summary(self._translation_history)
 
-        for entry in entries:
-            row = self._build_history_row(entry)
-            self.history_items_layout.addWidget(row)
+        if not self._translation_history:
+            self.translation_history_view.setPlainText("暂无翻译记录。")
+            self.copy_latest_translation_button.setEnabled(False)
+            self.history_items_layout.addStretch()
+            return
+
+        lines = [
+            _format_translation_history_entry(entry)
+            for entry in self._translation_history
+        ]
+        self.translation_history_view.setPlainText("\n".join(lines))
+        self.copy_latest_translation_button.setEnabled(True)
+
+        for entry in self._translation_history:
+            self.history_items_layout.addWidget(self._build_history_row(entry))
 
         self.history_items_layout.addStretch()
 
@@ -380,9 +439,39 @@ class ClientMainWindow(QMainWindow):
         self.pinboard_translate_button.setEnabled(has_screenshot)
         self.pinboard_close_all_button.setEnabled(pin_count > 0)
 
+    def record_system_message(self, message: str) -> None:
+        timestamp = datetime.now().strftime("%H:%M:%S")
+        self.event_log.append(f"[{timestamp}] {message}")
+
     def _target_language_index_changed(self, _index: int) -> None:
         self.home_language_value_label.setText(self._current_target_language_label())
         self.target_language_changed.emit(self.current_target_language())
+
+    def _create_hotkey_combo(self, selected_hotkey: str) -> QComboBox:
+        combo = QComboBox()
+        for hotkey in SUPPORTED_FUNCTION_HOTKEYS:
+            combo.addItem(hotkey, hotkey)
+        self._set_hotkey_combo_value(combo, selected_hotkey)
+        return combo
+
+    def _set_hotkey_combo_value(self, combo: QComboBox, hotkey: str) -> None:
+        index = combo.findData(hotkey)
+        if index < 0:
+            index = combo.findData("F1")
+        combo.setCurrentIndex(index)
+
+    def _save_hotkeys_clicked(self) -> None:
+        hotkeys = self.current_hotkeys()
+        self._set_home_shortcut_text(hotkeys)
+        self.hotkeys_save_requested.emit(hotkeys)
+
+    def _restore_default_hotkeys_clicked(self) -> None:
+        defaults = HotkeyMap()
+        self._set_hotkey_combo_value(self.capture_hotkey_combo, defaults.capture)
+        self._set_hotkey_combo_value(self.pin_hotkey_combo, defaults.pin)
+        self._set_hotkey_combo_value(self.translate_hotkey_combo, defaults.translate)
+        self._set_home_shortcut_text(defaults)
+        self.hotkeys_save_requested.emit(defaults)
 
     def current_api_config(self) -> LocalServerConfig:
         return LocalServerConfig(
@@ -407,6 +496,13 @@ class ClientMainWindow(QMainWindow):
 
     def _open_readme_clicked(self) -> None:
         self.readme_open_requested.emit(self.config.help_readme_path)
+
+    def _copy_latest_translation_clicked(self) -> None:
+        if not self._translation_history:
+            return
+
+        self._set_clipboard_text(self._translation_history[0].summary)
+        self.record_system_message("已复制最近译文摘要。")
 
     def _set_setup_status_from_backend(
         self,
@@ -441,8 +537,9 @@ class ClientMainWindow(QMainWindow):
     def _build_home_page(self) -> QWidget:
         self.home_title_label = QLabel("截图翻译，贴回原处")
         self.home_title_label.setObjectName("HomeTitle")
-        self.home_shortcut_label = QLabel("F1 框选截图，F2 固定贴图，F3 翻译当前截图。")
+        self.home_shortcut_label = QLabel()
         self.home_shortcut_label.setObjectName("HomeSubtitle")
+        self._set_home_shortcut_text(self.config.hotkeys)
 
         status_cards = QHBoxLayout()
         status_cards.setSpacing(12)
@@ -521,10 +618,10 @@ class ClientMainWindow(QMainWindow):
     def _build_settings_page(
         self,
         translation_group: QGroupBox,
+        hotkey_group: QGroupBox,
         api_group: QGroupBox,
         help_group: QGroupBox,
         backend_status_layout: QFormLayout,
-        close_button: QPushButton,
     ) -> QWidget:
         backend_group = QGroupBox("后端状态")
         backend_group.setObjectName("SectionGroup")
@@ -534,6 +631,7 @@ class ClientMainWindow(QMainWindow):
         layout.setContentsMargins(26, 24, 26, 24)
         layout.setSpacing(14)
         layout.addWidget(translation_group)
+        layout.addWidget(hotkey_group)
         layout.addWidget(api_group)
         layout.addWidget(help_group)
         layout.addWidget(backend_group)
@@ -555,21 +653,33 @@ class ClientMainWindow(QMainWindow):
         page = QWidget()
         page.setObjectName("ContentPage")
         page.setLayout(page_layout)
-        close_button.setParent(self)
         return page
 
     def _build_history_page(self) -> QWidget:
         title_label = QLabel("历史记录")
         title_label.setObjectName("PageTitle")
-        description_label = QLabel("最近翻译结果只保存在本次运行中。")
+        description_label = QLabel(
+            "最近 10 条翻译摘要会保存在本地，不保存截图图片或 API Key。"
+        )
         description_label.setObjectName("PageDescription")
+        description_label.setWordWrap(True)
 
         self.history_empty_label = QLabel("还没有翻译历史。按 F1 截图，再按 F3 翻译。")
         self.history_empty_label.setObjectName("PageDescription")
         self.history_empty_label.setWordWrap(True)
         self.history_result_labels: list[QLabel] = []
-        self.history_repin_buttons: list[QPushButton] = []
         self.history_copy_buttons: list[QPushButton] = []
+
+        history_header_layout = QHBoxLayout()
+        history_header_layout.addWidget(self.copy_latest_translation_button)
+        history_header_layout.addStretch()
+
+        history_group_layout = QVBoxLayout()
+        history_group_layout.addWidget(self.translation_history_view)
+        history_group_layout.addLayout(history_header_layout)
+        history_group = QGroupBox("最近翻译记录")
+        history_group.setObjectName("SectionGroup")
+        history_group.setLayout(history_group_layout)
 
         self.history_items_container = QWidget()
         self.history_items_layout = QVBoxLayout()
@@ -587,6 +697,7 @@ class ClientMainWindow(QMainWindow):
         layout.setSpacing(10)
         layout.addWidget(title_label)
         layout.addWidget(description_label)
+        layout.addWidget(history_group)
         layout.addWidget(self.history_empty_label)
         layout.addWidget(scroll_area, 1)
 
@@ -595,17 +706,11 @@ class ClientMainWindow(QMainWindow):
         page.setLayout(layout)
         return page
 
-    def _build_history_row(self, entry: object) -> QWidget:
-        summary_label = QLabel(self._format_history_entry(entry))
+    def _build_history_row(self, entry: TranslationHistoryEntry) -> QWidget:
+        summary_label = QLabel(self._format_history_card_entry(entry))
         summary_label.setWordWrap(True)
         summary_label.setObjectName("HistorySummary")
         self.history_result_labels.append(summary_label)
-
-        repin_button = QPushButton("重新贴图")
-        repin_button.clicked.connect(
-            lambda _checked=False, item=entry: self.repin_translation_requested.emit(item)
-        )
-        self.history_repin_buttons.append(repin_button)
 
         copy_button = QPushButton("复制译文")
         copy_button.clicked.connect(
@@ -614,7 +719,6 @@ class ClientMainWindow(QMainWindow):
         self.history_copy_buttons.append(copy_button)
 
         buttons = QHBoxLayout()
-        buttons.addWidget(repin_button)
         buttons.addWidget(copy_button)
         buttons.addStretch()
 
@@ -678,43 +782,22 @@ class ClientMainWindow(QMainWindow):
         page.setLayout(layout)
         return page
 
-    def _build_placeholder_page(self, title: str, description: str) -> QWidget:
-        title_label = QLabel(title)
-        title_label.setObjectName("PageTitle")
-        description_label = QLabel(description)
-        description_label.setObjectName("PageDescription")
-        description_label.setWordWrap(True)
-
-        layout = QVBoxLayout()
-        layout.setContentsMargins(26, 24, 26, 24)
-        layout.setSpacing(10)
-        layout.addWidget(title_label)
-        layout.addWidget(description_label)
-        layout.addStretch()
-
-        page = QWidget()
-        page.setObjectName("ContentPage")
-        page.setLayout(layout)
-        return page
-
-    def _format_history_entry(self, entry: object) -> str:
-        timestamp = getattr(entry, "timestamp", None)
-        if isinstance(timestamp, datetime):
-            time_text = timestamp.strftime("%H:%M:%S")
-        else:
-            time_text = "未知时间"
-
-        target_language = getattr(entry, "target_language", "")
-        target_label = TARGET_LANGUAGE_OPTIONS.get(target_language, target_language)
+    def _format_history_card_entry(self, entry: TranslationHistoryEntry) -> str:
+        target_label = TARGET_LANGUAGE_OPTIONS.get(
+            entry.target_language,
+            entry.target_language,
+        )
         return (
-            f"{time_text} · {target_label} · {getattr(entry, 'provider', '未知')}\n"
-            f"{getattr(entry, 'request_id', '无')} · "
-            f"{getattr(entry, 'screenshot_width', 0)} x "
-            f"{getattr(entry, 'screenshot_height', 0)} px · "
-            f"{getattr(entry, 'block_count', 0)} 个文本块"
+            f"{entry.created_at} · {target_label}\n"
+            f"{entry.request_id} · {entry.image_width} x {entry.image_height} px · "
+            f"{entry.block_count} 个文本块\n"
+            f"译文摘要：{entry.summary}"
         )
 
-    def _update_home_recent_summary(self, entries: list[object]) -> None:
+    def _update_home_recent_summary(
+        self,
+        entries: list[TranslationHistoryEntry],
+    ) -> None:
         if not entries:
             self.home_recent_summary_label.setText(
                 "还没有翻译结果。按 F1 截图，再按 F3 翻译。"
@@ -722,21 +805,11 @@ class ClientMainWindow(QMainWindow):
             return
 
         latest = entries[0]
-        translated_text = str(getattr(latest, "translated_text", "")).strip()
-        preview = ""
-        if translated_text:
-            single_line_text = " ".join(translated_text.split())
-            preview = f"\n译文摘要：{single_line_text[:80]}"
+        self.home_recent_summary_label.setText(self._format_history_card_entry(latest))
 
-        self.home_recent_summary_label.setText(
-            f"{self._format_history_entry(latest)}{preview}"
-        )
-
-    def _copy_history_text(self, entry: object) -> None:
-        translated_text = str(getattr(entry, "translated_text", ""))
-        self._set_clipboard_text(translated_text)
-        request_id = getattr(entry, "request_id", "无")
-        self.record_system_message(f"已复制译文：{request_id}")
+    def _copy_history_text(self, entry: TranslationHistoryEntry) -> None:
+        self._set_clipboard_text(entry.summary)
+        self.record_system_message(f"已复制译文：{entry.request_id}")
 
     def _set_clipboard_text(self, text: str) -> None:
         clipboard = QApplication.clipboard()
@@ -771,7 +844,9 @@ class ClientMainWindow(QMainWindow):
             button = QPushButton(label)
             button.setCheckable(True)
             button.setProperty("nav", True)
-            button.clicked.connect(lambda _checked=False, page=label: self._switch_page(page))
+            button.clicked.connect(
+                lambda _checked=False, page=label: self._switch_page(page)
+            )
             self.nav_buttons[label] = button
             layout.addWidget(button)
 
@@ -795,6 +870,13 @@ class ClientMainWindow(QMainWindow):
     def _current_target_language_label(self) -> str:
         code = self.current_target_language()
         return TARGET_LANGUAGE_OPTIONS.get(code, code)
+
+    def _set_home_shortcut_text(self, hotkeys: HotkeyMap) -> None:
+        self.home_shortcut_label.setText(
+            f"{hotkeys.capture} 框选截图，"
+            f"{hotkeys.pin} 固定贴图，"
+            f"{hotkeys.translate} 翻译当前截图。"
+        )
 
     def _apply_typeless_style(self) -> None:
         self.setStyleSheet(
@@ -943,3 +1025,12 @@ def create_tray_icon(
     menu.addAction(quit_action)
     tray.setContextMenu(menu)
     return tray
+
+
+def _format_translation_history_entry(entry: TranslationHistoryEntry) -> str:
+    summary = entry.summary.replace("\n", " ").strip()
+    return (
+        f"{entry.created_at} | {entry.target_language} | {entry.request_id} | "
+        f"{entry.image_width} x {entry.image_height} | "
+        f"{entry.block_count} 个文本块 | {summary}"
+    )

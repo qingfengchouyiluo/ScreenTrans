@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, File, Form, Request, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 
 from server.app.schemas.translate import TranslateImageResponse
 from server.app.services.image_validation import validate_uploaded_image
@@ -20,8 +20,11 @@ async def translate_image(
     config = request.app.state.config
     uploaded = await validate_uploaded_image(image, max_image_mb=config.max_image_mb)
     service = request.app.state.translation_service
-    return service.translate_image(
-        image=uploaded,
-        target_language=target_language,
-        source_language=source_language,
-    )
+    try:
+        return service.translate_image(
+            image=uploaded,
+            target_language=target_language,
+            source_language=source_language,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc

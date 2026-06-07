@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
 from pathlib import Path
-from types import SimpleNamespace
 
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
@@ -15,8 +13,10 @@ from PySide6.QtWidgets import (
 )
 
 from client.app.config import ClientConfig
+from client.app.hotkeys import HotkeyMap
 from client.app.screenshot.capture import CapturedScreenshot, ScreenRegion
 from client.app.translation.client import BackendHealth
+from client.app.translation.history import TranslationHistoryEntry
 from client.app.ui.tray import ClientMainWindow, create_tray_icon, load_screentrans_icon
 from shared.local_server_config import LocalServerConfig
 
@@ -65,7 +65,52 @@ def test_main_window_exposes_language_and_backend_status_controls(tmp_path):
         app.processEvents()
 
 
-def test_main_window_has_sidebar_navigation_and_home_skeleton(tmp_path):
+def test_main_window_emits_api_config_save_and_backend_test_signals(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.1.0",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=Path(tmp_path / "server.local.ps1"),
+        local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
+    )
+    window = ClientMainWindow(config)
+    saved_configs: list[LocalServerConfig] = []
+    backend_tests: list[bool] = []
+    window.api_config_save_requested.connect(saved_configs.append)
+    window.backend_test_requested.connect(lambda: backend_tests.append(True))
+
+    try:
+        provider_index = window.api_provider_combo.findData("openai_compatible")
+        window.api_provider_combo.setCurrentIndex(provider_index)
+        window.api_base_url_edit.setText("http://127.0.0.1:8317/v1")
+        window.api_key_edit.setText("test-key")
+        window.api_model_edit.setText("test-vision-model")
+
+        window.show_api_key_checkbox.setChecked(True)
+        assert window.api_key_edit.echoMode() == QLineEdit.EchoMode.Normal
+
+        window.save_api_config_button.click()
+        window.test_backend_button.click()
+
+        assert saved_configs == [
+            LocalServerConfig(
+                provider="openai_compatible",
+                base_url="http://127.0.0.1:8317/v1",
+                api_key="test-key",
+                model="test-vision-model",
+            )
+        ]
+        assert backend_tests == [True]
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_main_window_has_typeless_sidebar_navigation_and_home_status(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
         app_name="ScreenTrans",
@@ -89,6 +134,9 @@ def test_main_window_has_sidebar_navigation_and_home_skeleton(tmp_path):
 
         window.nav_buttons["设置"].click()
         assert window.page_stack.currentWidget() is window.settings_page
+
+        window.nav_buttons["历史记录"].click()
+        assert window.page_stack.currentWidget() is window.history_page
 
         window.nav_buttons["首页"].click()
         assert window.page_stack.currentWidget() is window.home_page
@@ -139,7 +187,7 @@ def test_main_window_home_status_cards_update_from_backend_health(tmp_path):
         app.processEvents()
 
 
-def test_main_window_home_recent_translation_summary_updates_from_history(tmp_path):
+def test_main_window_exposes_hotkey_settings_and_emits_save_signal(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
         app_name="ScreenTrans",
@@ -150,54 +198,39 @@ def test_main_window_home_recent_translation_summary_updates_from_history(tmp_pa
         local_server_config_path=Path(tmp_path / "server.local.ps1"),
         local_server_config=LocalServerConfig(),
         help_readme_path=Path(tmp_path / "README.txt"),
-    )
-    original = CapturedScreenshot(
-        region=ScreenRegion(x=0, y=0, width=260, height=140),
-        width=260,
-        height=140,
-        png_bytes=b"original",
-    )
-    translated = CapturedScreenshot(
-        region=ScreenRegion(x=0, y=0, width=260, height=140),
-        width=260,
-        height=140,
-        png_bytes=b"translated",
-    )
-    entry = SimpleNamespace(
-        timestamp=datetime(2026, 6, 8, 9, 15),
-        target_language="zh-CN",
-        provider="openai_compatible",
-        request_id="req_home_123",
-        screenshot_width=260,
-        screenshot_height=140,
-        block_count=3,
-        translated_text="首页摘要译文",
-        original_screenshot=original,
-        translated_screenshot=translated,
+        hotkeys=HotkeyMap(capture="F5", pin="F6", translate="F7"),
     )
     window = ClientMainWindow(config)
+    saved_hotkeys: list[HotkeyMap] = []
+    window.hotkeys_save_requested.connect(saved_hotkeys.append)
 
     try:
-        assert "还没有翻译结果" in window.home_recent_summary_label.text()
-        assert window.home_recent_card.objectName() == "FeatureCard"
-        assert window.home_recent_card.minimumHeight() >= 118
+        assert window.current_hotkeys() == HotkeyMap(
+            capture="F5",
+            pin="F6",
+            translate="F7",
+        )
 
-        window.set_translation_history([entry])
+        capture_index = window.capture_hotkey_combo.findData("F8")
+        pin_index = window.pin_hotkey_combo.findData("F9")
+        translate_index = window.translate_hotkey_combo.findData("F10")
+        window.capture_hotkey_combo.setCurrentIndex(capture_index)
+        window.pin_hotkey_combo.setCurrentIndex(pin_index)
+        window.translate_hotkey_combo.setCurrentIndex(translate_index)
+        window.save_hotkeys_button.click()
 
-        summary = window.home_recent_summary_label.text()
-        assert "req_home_123" in summary
-        assert "openai_compatible" in summary
-        assert "260 x 140" in summary
-        assert "3 个文本块" in summary
-
-        window.home_recent_open_history_button.click()
-        assert window.page_stack.currentWidget() is window.history_page
+        assert saved_hotkeys == [
+            HotkeyMap(capture="F8", pin="F9", translate="F10")
+        ]
+        assert "F8 框选截图" in window.home_shortcut_label.text()
+        assert "F9 固定贴图" in window.home_shortcut_label.text()
+        assert "F10 翻译当前截图" in window.home_shortcut_label.text()
     finally:
         window.close()
         app.processEvents()
 
 
-def test_main_window_keeps_settings_status_labels_after_home_cards(tmp_path):
+def test_main_window_restores_default_hotkeys_and_emits_save_signal(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
         app_name="ScreenTrans",
@@ -208,22 +241,28 @@ def test_main_window_keeps_settings_status_labels_after_home_cards(tmp_path):
         local_server_config_path=Path(tmp_path / "server.local.ps1"),
         local_server_config=LocalServerConfig(),
         help_readme_path=Path(tmp_path / "README.txt"),
+        hotkeys=HotkeyMap(capture="F8", pin="F9", translate="F10"),
     )
     window = ClientMainWindow(config)
+    saved_hotkeys: list[HotkeyMap] = []
+    window.hotkeys_save_requested.connect(saved_hotkeys.append)
 
     try:
-        window.nav_buttons["设置"].click()
+        window.restore_default_hotkeys_button.click()
 
-        assert window.settings_page.isAncestorOf(window.connection_label)
-        assert window.settings_page.isAncestorOf(window.provider_label)
-        assert window.settings_page.isAncestorOf(window.real_api_label)
-        assert window.settings_page.isAncestorOf(window.request_id_label)
+        assert window.current_hotkeys() == HotkeyMap()
+        assert saved_hotkeys == [HotkeyMap()]
+        assert "F1 框选截图" in window.home_shortcut_label.text()
+        assert "F2 固定贴图" in window.home_shortcut_label.text()
+        assert "F3 翻译当前截图" in window.home_shortcut_label.text()
     finally:
         window.close()
         app.processEvents()
 
 
-def test_main_window_history_page_displays_recent_result_and_actions(tmp_path):
+def test_main_window_shows_recent_translation_history_and_copies_latest_summary(
+    tmp_path,
+):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
         app_name="ScreenTrans",
@@ -234,53 +273,92 @@ def test_main_window_history_page_displays_recent_result_and_actions(tmp_path):
         local_server_config_path=Path(tmp_path / "server.local.ps1"),
         local_server_config=LocalServerConfig(),
         help_readme_path=Path(tmp_path / "README.txt"),
-    )
-    original = CapturedScreenshot(
-        region=ScreenRegion(x=0, y=0, width=240, height=120),
-        width=240,
-        height=120,
-        png_bytes=b"original",
-    )
-    translated = CapturedScreenshot(
-        region=ScreenRegion(x=0, y=0, width=240, height=120),
-        width=240,
-        height=120,
-        png_bytes=b"translated",
-    )
-    entry = SimpleNamespace(
-        timestamp=datetime(2026, 6, 7, 21, 30),
-        target_language="zh-CN",
-        provider="openai_compatible",
-        request_id="req_123",
-        screenshot_width=240,
-        screenshot_height=120,
-        block_count=2,
-        translated_text="第一行译文\n第二行译文",
-        original_screenshot=original,
-        translated_screenshot=translated,
+        translation_history=[
+            TranslationHistoryEntry(
+                created_at="2026-06-08T09:30:00+00:00",
+                target_language="zh-CN",
+                request_id="request_latest",
+                image_width=120,
+                image_height=80,
+                block_count=2,
+                summary="最新译文摘要",
+            ),
+            TranslationHistoryEntry(
+                created_at="2026-06-08T09:00:00+00:00",
+                target_language="ja",
+                request_id="request_old",
+                image_width=90,
+                image_height=40,
+                block_count=1,
+                summary="旧译文摘要",
+            ),
+        ],
     )
     window = ClientMainWindow(config)
-    repinned: list[object] = []
-    window.repin_translation_requested.connect(repinned.append)
 
     try:
-        window.set_translation_history([entry])
+        history_text = window.translation_history_view.toPlainText()
+
+        assert "request_latest" in history_text
+        assert "120 x 80" in history_text
+        assert "最新译文摘要" in history_text
+        assert "request_old" in history_text
+
+        window.copy_latest_translation_button.click()
+
+        assert QApplication.clipboard().text() == "最新译文摘要"
+        assert "已复制最近译文摘要" in window.event_log.toPlainText()
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_main_window_history_page_uses_persisted_summary_records(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.1.0",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=Path(tmp_path / "server.local.ps1"),
+        local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
+        translation_history=[
+            TranslationHistoryEntry(
+                created_at="2026-06-08T09:30:00+00:00",
+                target_language="zh-CN",
+                request_id="request_latest",
+                image_width=120,
+                image_height=80,
+                block_count=2,
+                summary="最新译文摘要",
+            )
+        ],
+    )
+    window = ClientMainWindow(config)
+
+    try:
+        assert "request_latest" in window.home_recent_summary_label.text()
+        assert "最新译文摘要" in window.home_recent_summary_label.text()
+        assert window.home_recent_summary_label.text().count("译文摘要：") == 1
+
         window.nav_buttons["历史记录"].click()
 
         assert window.page_stack.currentWidget() is window.history_page
         assert window.history_empty_label.isVisible() is False
         assert len(window.history_result_labels) == 1
+        assert len(window.history_copy_buttons) == 1
         summary = window.history_result_labels[0].text()
-        assert "req_123" in summary
-        assert "openai_compatible" in summary
-        assert "240 x 120" in summary
+        assert "request_latest" in summary
+        assert "120 x 80" in summary
         assert "2 个文本块" in summary
+        assert "最新译文摘要" in summary
 
         window.history_copy_buttons[0].click()
-        assert QApplication.clipboard().text() == "第一行译文\n第二行译文"
 
-        window.history_repin_buttons[0].click()
-        assert repinned == [entry]
+        assert QApplication.clipboard().text() == "最新译文摘要"
+        assert "已复制译文" in window.event_log.toPlainText()
     finally:
         window.close()
         app.processEvents()
@@ -361,83 +439,6 @@ def test_main_window_visual_hierarchy_uses_polished_card_surfaces(tmp_path):
         assert window.api_group.objectName() == "SectionGroup"
         assert window.history_items_layout.spacing() >= 12
         assert window.pinboard_actions_layout.spacing() >= 10
-    finally:
-        window.close()
-        app.processEvents()
-
-
-def test_main_window_emits_api_config_save_and_backend_test_signals(tmp_path):
-    app = QApplication.instance() or QApplication([])
-    config = ClientConfig(
-        app_name="ScreenTrans",
-        app_version="0.1.0",
-        backend_url="http://127.0.0.1:8000",
-        target_language="zh-CN",
-        settings_path=Path(tmp_path / "settings.json"),
-        local_server_config_path=Path(tmp_path / "server.local.ps1"),
-        local_server_config=LocalServerConfig(),
-        help_readme_path=Path(tmp_path / "README.txt"),
-    )
-    window = ClientMainWindow(config)
-    saved_configs: list[LocalServerConfig] = []
-    backend_tests: list[bool] = []
-    window.api_config_save_requested.connect(saved_configs.append)
-    window.backend_test_requested.connect(lambda: backend_tests.append(True))
-
-    try:
-        provider_index = window.api_provider_combo.findData("openai_compatible")
-        window.api_provider_combo.setCurrentIndex(provider_index)
-        window.api_base_url_edit.setText("http://127.0.0.1:8317/v1")
-        window.api_key_edit.setText("test-key")
-        window.api_model_edit.setText("test-vision-model")
-
-        window.show_api_key_checkbox.setChecked(True)
-        assert window.api_key_edit.echoMode() == QLineEdit.EchoMode.Normal
-
-        window.save_api_config_button.click()
-        window.test_backend_button.click()
-
-        assert saved_configs == [
-            LocalServerConfig(
-                provider="openai_compatible",
-                base_url="http://127.0.0.1:8317/v1",
-                api_key="test-key",
-                model="test-vision-model",
-            )
-        ]
-        assert backend_tests == [True]
-    finally:
-        window.close()
-        app.processEvents()
-
-
-def test_main_window_api_settings_layout_has_breathing_room(tmp_path):
-    app = QApplication.instance() or QApplication([])
-    config = ClientConfig(
-        app_name="ScreenTrans",
-        app_version="0.1.0",
-        backend_url="http://127.0.0.1:8000",
-        target_language="zh-CN",
-        settings_path=Path(tmp_path / "settings.json"),
-        local_server_config_path=Path(tmp_path / "server.local.ps1"),
-        local_server_config=LocalServerConfig(),
-        help_readme_path=Path(tmp_path / "README.txt"),
-    )
-    window = ClientMainWindow(config)
-
-    try:
-        left, top, right, bottom = window.api_layout.getContentsMargins()
-
-        assert window.api_layout.verticalSpacing() >= 10
-        assert window.api_layout.horizontalSpacing() >= 16
-        assert (left, top, right, bottom) == (18, 16, 18, 16)
-        assert window.api_provider_combo.minimumHeight() >= 30
-        assert window.api_base_url_edit.minimumHeight() >= 30
-        assert window.api_key_edit.minimumHeight() >= 30
-        assert window.api_model_edit.minimumHeight() >= 30
-        assert window.save_api_config_button.minimumHeight() >= 32
-        assert window.test_backend_button.minimumHeight() >= 32
-        assert window.api_group.minimumHeight() >= 250
         assert isinstance(window.settings_scroll_area, QScrollArea)
         assert window.settings_scroll_area.widgetResizable() is True
     finally:
@@ -469,8 +470,13 @@ def test_main_window_uses_chinese_interface_text(tmp_path):
         assert window.status_label.text() == "就绪。"
         assert window.windowTitle() == "ScreenTrans"
         assert "API 配置" in group_titles
+        assert "热键设置" in group_titles
+        assert "最近翻译记录" in group_titles
         assert "首次使用提示" in group_titles
         assert {
+            "保存热键",
+            "恢复默认热键",
+            "复制最近译文",
             "保存 API 配置",
             "测试后端",
             "复制配置路径",

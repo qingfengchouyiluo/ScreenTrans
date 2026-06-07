@@ -90,6 +90,76 @@ def test_translation_api_client_raises_clear_error_for_server_failure():
         raise AssertionError("Expected translation failure")
 
 
+def test_translation_api_client_translates_missing_api_config_error():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            503,
+            json={
+                "detail": (
+                    "OpenAI-compatible provider requires missing configuration: "
+                    "OPENAI_COMPATIBLE_BASE_URL, OPENAI_COMPATIBLE_API_KEY, "
+                    "OPENAI_COMPATIBLE_MODEL."
+                )
+            },
+        )
+
+    api_client = TranslationApiClient(
+        backend_url="http://127.0.0.1:8000/",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=0, y=0, width=1, height=1),
+        width=1,
+        height=1,
+        png_bytes=b"fake-png",
+    )
+
+    try:
+        api_client.translate_image(
+            screenshot=screenshot,
+            target_language="en",
+            client_version="0.1.0",
+        )
+    except RuntimeError as exc:
+        message = str(exc)
+        assert "API 配置不完整" in message
+        assert "Base URL、API Key 和模型名称" in message
+    else:
+        raise AssertionError("Expected missing API configuration error")
+
+
+def test_translation_api_client_preserves_model_response_format_error():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            502,
+            json={"detail": "模型返回内容格式错误：不是有效 JSON。"},
+        )
+
+    api_client = TranslationApiClient(
+        backend_url="http://127.0.0.1:8000/",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=0, y=0, width=1, height=1),
+        width=1,
+        height=1,
+        png_bytes=b"fake-png",
+    )
+
+    try:
+        api_client.translate_image(
+            screenshot=screenshot,
+            target_language="en",
+            client_version="0.1.0",
+        )
+    except RuntimeError as exc:
+        message = str(exc)
+        assert "模型返回内容格式错误" in message
+        assert "请检查当前模型是否支持图片理解和 JSON 输出" in message
+    else:
+        raise AssertionError("Expected model response format error")
+
+
 def test_translation_api_client_raises_clear_error_for_connection_failure():
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("connection refused", request=request)
@@ -149,6 +219,35 @@ def test_translation_api_client_raises_clear_error_for_translation_timeout():
 
 def test_translation_api_client_default_timeout_supports_slow_vision_models():
     assert client_module.DEFAULT_TRANSLATION_TIMEOUT_SECONDS == 120.0
+
+
+def test_translation_api_client_raises_clear_error_for_malformed_success_payload():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"unexpected": "payload"})
+
+    api_client = TranslationApiClient(
+        backend_url="http://127.0.0.1:8000/",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=0, y=0, width=1, height=1),
+        width=1,
+        height=1,
+        png_bytes=b"fake-png",
+    )
+
+    try:
+        api_client.translate_image(
+            screenshot=screenshot,
+            target_language="en",
+            client_version="0.1.0",
+        )
+    except RuntimeError as exc:
+        message = str(exc)
+        assert "后端返回格式错误" in message
+        assert "request_id" in message
+    else:
+        raise AssertionError("Expected malformed backend payload error")
 
 
 def test_translation_api_client_reads_backend_health_provider():

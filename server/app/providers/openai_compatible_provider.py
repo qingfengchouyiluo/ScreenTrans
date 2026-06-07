@@ -32,33 +32,36 @@ class OpenAICompatibleTranslationProvider:
         target_language: str,
         source_language: str,
     ) -> TranslateImageResponse:
-        response = self._get_client().chat.completions.create(
-            model=self._config.model,
-            temperature=0,
-            response_format={"type": "json_object"},
-            messages=[
-                {
-                    "role": "user",
-                    "content": [
-                        {
-                            "type": "text",
-                            "text": _build_prompt(
-                                target_language=target_language,
-                                source_language=source_language,
-                                image_width=image.width,
-                                image_height=image.height,
-                            ),
-                        },
-                        {
-                            "type": "image_url",
-                            "image_url": {
-                                "url": _image_data_url(image),
+        try:
+            response = self._get_client().chat.completions.create(
+                model=self._config.model,
+                temperature=0,
+                response_format={"type": "json_object"},
+                messages=[
+                    {
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": _build_prompt(
+                                    target_language=target_language,
+                                    source_language=source_language,
+                                    image_width=image.width,
+                                    image_height=image.height,
+                                ),
                             },
-                        },
-                    ],
-                }
-            ],
-        )
+                            {
+                                "type": "image_url",
+                                "image_url": {
+                                    "url": _image_data_url(image),
+                                },
+                            },
+                        ],
+                    }
+                ],
+            )
+        except Exception as exc:
+            raise _format_openai_request_error(exc) from exc
 
         content = _extract_response_content(response)
         payload = _parse_json_content(content)
@@ -129,7 +132,8 @@ def _extract_response_content(response: Any) -> str:
 
     if not isinstance(content, str) or not content.strip():
         raise RuntimeError(
-            "OpenAI-compatible translation response did not contain message content."
+            "模型返回内容格式错误：没有返回可读取的 message content。"
+            "请检查当前模型是否支持图片理解和 JSON 输出。"
         )
 
     return content.strip()
@@ -141,12 +145,14 @@ def _parse_json_content(content: str) -> dict[str, Any]:
         payload = json.loads(cleaned)
     except json.JSONDecodeError as exc:
         raise RuntimeError(
-            "OpenAI-compatible translation response was not valid JSON."
+            "模型返回内容格式错误：不是有效 JSON。"
+            "请检查当前模型是否支持图片理解和 JSON 输出。"
         ) from exc
 
     if not isinstance(payload, dict):
         raise RuntimeError(
-            "OpenAI-compatible translation response JSON must be an object."
+            "模型返回内容格式错误：JSON 顶层必须是对象。"
+            "请检查当前模型是否支持图片理解和 JSON 输出。"
         )
 
     return payload
@@ -168,7 +174,8 @@ def _parse_blocks(payload: dict[str, Any]) -> list[TranslationBlock]:
     raw_blocks = payload.get("blocks", [])
     if not isinstance(raw_blocks, list):
         raise RuntimeError(
-            "OpenAI-compatible translation response field 'blocks' must be a list."
+            "模型返回内容格式错误：字段 blocks 必须是列表。"
+            "请检查当前模型是否支持图片理解和 JSON 输出。"
         )
 
     blocks: list[TranslationBlock] = []
@@ -220,3 +227,54 @@ def _parse_confidence(value: Any) -> float:
         return 1.0
 
     return min(1.0, max(0.0, confidence))
+
+
+def _format_openai_request_error(exc: Exception) -> RuntimeError:
+    error_name = exc.__class__.__name__.lower()
+    detail = str(exc).strip()
+    detail_suffix = f"详情：{detail}" if detail else f"详情：{exc.__class__.__name__}"
+
+    if isinstance(exc, TimeoutError) or "timeout" in error_name:
+        return RuntimeError(
+            "OpenAI 兼容翻译接口请求超时：模型或中转服务响应太慢。"
+            "可以稍后重试，或截取更小区域。"
+            f"{detail_suffix}"
+        )
+
+    if isinstance(exc, ConnectionError) or any(
+        marker in error_name
+        for marker in (
+            "connection",
+            "connect",
+            "network",
+            "requesterror",
+        )
+    ):
+        return RuntimeError(
+            "无法连接 OpenAI 兼容翻译接口：请检查 Base URL、网络连接，"
+            "或本地反代服务是否启动。"
+            f"{detail_suffix}"
+        )
+
+    if any(
+        marker in error_name
+        for marker in (
+            "authentication",
+            "permission",
+            "ratelimit",
+            "badrequest",
+            "notfound",
+            "apistatus",
+        )
+    ):
+        return RuntimeError(
+            "OpenAI 兼容翻译接口返回错误：请检查 API Key、模型名称、额度"
+            "或中转站配置。"
+            f"{detail_suffix}"
+        )
+
+    return RuntimeError(
+        "OpenAI 兼容翻译接口调用失败：请检查 Base URL、API Key、模型名称"
+        "和中转服务状态。"
+        f"{detail_suffix}"
+    )

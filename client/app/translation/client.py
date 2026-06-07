@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 import httpx
 
@@ -100,12 +100,17 @@ class TranslationApiClient:
             ) from exc
 
         if response.status_code >= 400:
-            raise RuntimeError(
-                f"翻译请求失败，状态码 {response.status_code}："
-                f"{response.text}"
-            )
+            raise RuntimeError(_format_error_response(response))
 
-        return _parse_translation_result(response.json())
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise RuntimeError(
+                "后端返回格式错误：翻译接口响应不是有效 JSON。"
+                "请确认后端服务正在运行最新版本。"
+            ) from exc
+
+        return _parse_translation_result(payload)
 
     def get_backend_health(self) -> BackendHealth:
         try:
@@ -135,23 +140,30 @@ class TranslationApiClient:
 
 
 def _parse_translation_result(payload: dict) -> TranslationResult:
-    return TranslationResult(
-        request_id=str(payload["request_id"]),
-        source_language=str(payload["source_language"]),
-        target_language=str(payload["target_language"]),
-        image_width=int(payload["image_width"]),
-        image_height=int(payload["image_height"]),
-        blocks=[
-            TranslationBlock(
-                id=str(block["id"]),
-                bbox=[int(value) for value in block["bbox"]],
-                source_text=str(block["source_text"]),
-                translated_text=str(block["translated_text"]),
-                confidence=float(block["confidence"]),
-            )
-            for block in payload["blocks"]
-        ],
-    )
+    try:
+        return TranslationResult(
+            request_id=str(payload["request_id"]),
+            source_language=str(payload["source_language"]),
+            target_language=str(payload["target_language"]),
+            image_width=int(payload["image_width"]),
+            image_height=int(payload["image_height"]),
+            blocks=[
+                TranslationBlock(
+                    id=str(block["id"]),
+                    bbox=[int(value) for value in block["bbox"]],
+                    source_text=str(block["source_text"]),
+                    translated_text=str(block["translated_text"]),
+                    confidence=float(block["confidence"]),
+                )
+                for block in payload["blocks"]
+            ],
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        field = _format_payload_error_field(exc)
+        raise RuntimeError(
+            f"后端返回格式错误：缺少或无法解析字段 {field}。"
+            "请确认后端服务正在运行最新版本。"
+        ) from exc
 
 
 def _parse_backend_health(payload: dict) -> BackendHealth:
@@ -167,3 +179,75 @@ def _parse_backend_health(payload: dict) -> BackendHealth:
         ),
         openai_compatible_model=str(payload.get("openai_compatible_model") or ""),
     )
+
+
+def _format_error_response(response: httpx.Response) -> str:
+    detail = _extract_error_detail(response)
+    normalized = _normalize_backend_error_detail(detail)
+    if normalized is not None:
+        return normalized
+    return f"翻译请求失败，状态码 {response.status_code}：{detail}"
+
+
+def _extract_error_detail(response: httpx.Response) -> str:
+    try:
+        payload: Any = response.json()
+    except ValueError:
+        return response.text.strip() or response.reason_phrase
+
+    if isinstance(payload, dict):
+        detail = payload.get("detail")
+        if isinstance(detail, str):
+            return detail.strip()
+        if detail is not None:
+            return str(detail)
+    return response.text.strip() or str(payload)
+
+
+def _normalize_backend_error_detail(detail: str) -> str | None:
+    lower_detail = detail.lower()
+    if (
+        "requires missing configuration" in lower_detail
+        or "openai_compatible_base_url" in lower_detail
+        or "openai_compatible_api_key" in lower_detail
+        or "openai_compatible_model" in lower_detail
+    ):
+        return (
+            "API 配置不完整：请在设置里填写 Base URL、API Key 和模型名称，"
+            "保存后重启后端再重试。"
+            f"后端详情：{detail}"
+        )
+
+    if (
+        "模型返回内容格式错误" in detail
+        or "not valid json" in lower_detail
+        or "message content" in lower_detail
+        or "field 'blocks'" in lower_detail
+    ):
+        return (
+            f"{detail}"
+            "请检查当前模型是否支持图片理解和 JSON 输出，"
+            "并确认中转站没有改写模型返回。"
+        )
+
+    if "请求超时" in detail or "timeout" in lower_detail or "timed out" in lower_detail:
+        return (
+            "模型无响应或接口超时：后端已连接，但模型或中转服务响应太慢。"
+            "可以截取更小区域、稍后重试，或检查中转站状态。"
+            f"后端详情：{detail}"
+        )
+
+    if "无法连接 openai 兼容翻译接口" in lower_detail or "connection" in lower_detail:
+        return (
+            "无法连接 OpenAI 兼容接口：请检查 Base URL、本地反代或中转站"
+            "是否正在运行。"
+            f"后端详情：{detail}"
+        )
+
+    return None
+
+
+def _format_payload_error_field(exc: Exception) -> str:
+    if isinstance(exc, KeyError):
+        return str(exc).strip("'\"") or "未知字段"
+    return exc.__class__.__name__
