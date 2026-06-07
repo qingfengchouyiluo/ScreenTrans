@@ -114,6 +114,16 @@ class RecordingTranslationService:
         )
 
 
+class FailingTranslationService:
+    def translate_image(
+        self,
+        image,
+        target_language: str,
+        source_language: str = "auto",
+    ) -> TranslateImageResponse:
+        raise RuntimeError("模型返回内容格式错误：不是有效 JSON。")
+
+
 def test_translate_image_uses_app_translation_service():
     app = create_app()
     service = RecordingTranslationService()
@@ -132,3 +142,21 @@ def test_translate_image_uses_app_translation_service():
     assert response.status_code == 200
     assert response.json()["request_id"] == "custom_123"
     assert service.calls == [(120, 80, "ja", "en")]
+
+
+def test_translate_image_returns_clear_provider_error_detail():
+    app = create_app()
+    app.state.translation_service = FailingTranslationService()
+    client = TestClient(app, raise_server_exceptions=False)
+
+    response = client.post(
+        "/v1/translate-image",
+        files={"image": ("screen.png", make_png(120, 80), "image/png")},
+        data={
+            "target_language": "ja",
+            "source_language": "en",
+        },
+    )
+
+    assert response.status_code == 502
+    assert response.json()["detail"] == "模型返回内容格式错误：不是有效 JSON。"

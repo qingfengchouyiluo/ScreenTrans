@@ -44,6 +44,24 @@ class FakeOpenAIClient:
         self.chat = FakeChat(response_content)
 
 
+class RaisingCompletions:
+    def __init__(self, exc: Exception) -> None:
+        self.exc = exc
+
+    def create(self, **kwargs):
+        raise self.exc
+
+
+class RaisingChat:
+    def __init__(self, exc: Exception) -> None:
+        self.completions = RaisingCompletions(exc)
+
+
+class RaisingOpenAIClient:
+    def __init__(self, exc: Exception) -> None:
+        self.chat = RaisingChat(exc)
+
+
 def make_uploaded_image() -> UploadedImage:
     return UploadedImage(
         filename="screen.png",
@@ -154,6 +172,56 @@ def test_openai_compatible_provider_raises_clear_error_for_bad_json():
             source_language="auto",
         )
     except RuntimeError as exc:
-        assert "OpenAI-compatible translation response was not valid JSON" in str(exc)
+        assert "模型返回内容格式错误" in str(exc)
+        assert "不是有效 JSON" in str(exc)
     else:
         raise AssertionError("Expected JSON parsing error")
+
+
+def test_openai_compatible_provider_raises_clear_error_for_timeout():
+    provider = OpenAICompatibleTranslationProvider(
+        config=OpenAICompatibleProviderConfig(
+            base_url="http://127.0.0.1:8317/v1",
+            api_key="local-reverse-key",
+            model="local-vision-model",
+        ),
+        openai_client=RaisingOpenAIClient(TimeoutError("timed out")),
+    )
+
+    try:
+        provider.translate_image(
+            image=make_uploaded_image(),
+            target_language="zh-CN",
+            source_language="auto",
+        )
+    except RuntimeError as exc:
+        message = str(exc)
+        assert "OpenAI 兼容翻译接口请求超时" in message
+        assert "模型或中转服务响应太慢" in message
+    else:
+        raise AssertionError("Expected OpenAI-compatible timeout error")
+
+
+def test_openai_compatible_provider_raises_clear_error_for_connection_failure():
+    provider = OpenAICompatibleTranslationProvider(
+        config=OpenAICompatibleProviderConfig(
+            base_url="http://127.0.0.1:8317/v1",
+            api_key="local-reverse-key",
+            model="local-vision-model",
+        ),
+        openai_client=RaisingOpenAIClient(ConnectionError("connection refused")),
+    )
+
+    try:
+        provider.translate_image(
+            image=make_uploaded_image(),
+            target_language="zh-CN",
+            source_language="auto",
+        )
+    except RuntimeError as exc:
+        message = str(exc)
+        assert "无法连接 OpenAI 兼容翻译接口" in message
+        assert "Base URL" in message
+        assert "本地反代服务是否启动" in message
+    else:
+        raise AssertionError("Expected OpenAI-compatible connection error")
