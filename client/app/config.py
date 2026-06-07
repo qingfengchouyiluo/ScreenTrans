@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -31,10 +32,12 @@ class ClientConfig:
     settings_path: Path
     local_server_config_path: Path
     local_server_config: LocalServerConfig
+    help_readme_path: Path
 
 
 def load_config(settings_path: Path | None = None) -> ClientConfig:
     resolved_settings_path = settings_path or default_settings_path()
+    local_config_path = default_local_server_config_path()
     stored = load_user_settings(resolved_settings_path)
     target_language = normalize_target_language(
         os.getenv(
@@ -52,8 +55,9 @@ def load_config(settings_path: Path | None = None) -> ClientConfig:
         ),
         target_language=target_language,
         settings_path=resolved_settings_path,
-        local_server_config_path=default_local_server_config_path(),
-        local_server_config=load_local_server_config(default_local_server_config_path()),
+        local_server_config_path=local_config_path,
+        local_server_config=load_local_server_config(local_config_path),
+        help_readme_path=default_help_readme_path(local_config_path),
     )
 
 
@@ -72,3 +76,10 @@ def save_target_language(settings_path: Path, target_language: str) -> None:
     settings = load_user_settings(settings_path)
     settings["target_language"] = normalize_target_language(target_language)
     save_user_settings(settings_path, settings)
+
+
+def default_help_readme_path(local_server_config_path: Path) -> Path:
+    if getattr(sys, "frozen", False):
+        return local_server_config_path.parent.parent / "README.txt"
+
+    return Path(__file__).resolve().parents[2] / "docs" / "windows-portable-readme.txt"

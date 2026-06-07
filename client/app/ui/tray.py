@@ -63,6 +63,7 @@ class ClientMainWindow(QMainWindow):
     target_language_changed = Signal(str)
     api_config_save_requested = Signal(object)
     backend_test_requested = Signal()
+    readme_open_requested = Signal(object)
 
     def __init__(self, config: ClientConfig) -> None:
         super().__init__()
@@ -72,6 +73,9 @@ class ClientMainWindow(QMainWindow):
 
         self.status_label = QLabel("就绪。")
         self.status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setup_status_label = QLabel("正在检查后端和 API 配置...")
+        self.setup_status_label.setWordWrap(True)
+        self.setup_status_label.setAlignment(Qt.AlignmentFlag.AlignLeft)
 
         self.target_language_combo = QComboBox()
         for code, label in TARGET_LANGUAGE_OPTIONS.items():
@@ -122,6 +126,10 @@ class ClientMainWindow(QMainWindow):
         self.save_api_config_button.clicked.connect(self._save_api_config_clicked)
         self.test_backend_button = QPushButton("测试后端")
         self.test_backend_button.clicked.connect(self.backend_test_requested.emit)
+        self.copy_config_path_button = QPushButton("复制配置路径")
+        self.copy_config_path_button.clicked.connect(self._copy_config_path_clicked)
+        self.open_readme_button = QPushButton("打开使用说明")
+        self.open_readme_button.clicked.connect(self._open_readme_clicked)
 
         api_buttons_layout = QHBoxLayout()
         api_buttons_layout.addWidget(self.save_api_config_button)
@@ -136,6 +144,23 @@ class ClientMainWindow(QMainWindow):
         api_layout.addRow("", api_buttons_layout)
         api_group = QGroupBox("API 配置")
         api_group.setLayout(api_layout)
+
+        self.first_use_help_label = QLabel(
+            "首次使用时，请先选择 OpenAI 兼容服务，然后填写：\n"
+            "Base URL：你的本地反代或中转站地址，例如 http://127.0.0.1:8317/v1。\n"
+            "API Key：你的反代或中转站提供的 Key，软件不会做格式校验。\n"
+            "模型名称：接口里实际可用的视觉模型名称。\n"
+            "保存后请重启后端或重新运行 Start ScreenTrans.bat。"
+        )
+        self.first_use_help_label.setWordWrap(True)
+        help_buttons_layout = QHBoxLayout()
+        help_buttons_layout.addWidget(self.copy_config_path_button)
+        help_buttons_layout.addWidget(self.open_readme_button)
+        help_layout = QVBoxLayout()
+        help_layout.addWidget(self.first_use_help_label)
+        help_layout.addLayout(help_buttons_layout)
+        help_group = QGroupBox("首次使用提示")
+        help_group.setLayout(help_layout)
 
         backend_status_layout = QFormLayout()
         backend_status_layout.addRow("后端地址", self.backend_label)
@@ -159,8 +184,10 @@ class ClientMainWindow(QMainWindow):
 
         layout = QVBoxLayout()
         layout.addWidget(self.status_label)
+        layout.addWidget(self.setup_status_label)
         layout.addLayout(settings_layout)
         layout.addWidget(api_group)
+        layout.addWidget(help_group)
         layout.addLayout(backend_status_layout)
         layout.addWidget(self.event_log)
         layout.addWidget(close_button)
@@ -206,6 +233,12 @@ class ClientMainWindow(QMainWindow):
         if provider_configured is not None:
             configured = "完整" if provider_configured else "不完整"
             self.provider_configured_label.setText(configured)
+        if real_api is not None or provider_configured is not None:
+            self._set_setup_status_from_backend(
+                provider=provider,
+                real_api=real_api,
+                provider_configured=provider_configured,
+            )
 
     def set_backend_unavailable(self) -> None:
         self.connection_label.setText("不可用")
@@ -214,6 +247,10 @@ class ClientMainWindow(QMainWindow):
         self.active_base_url_label.setText("不可用")
         self.active_model_label.setText("不可用")
         self.provider_configured_label.setText("不可用")
+        self.setup_status_label.setText(
+            "后端未连接。请通过 Start ScreenTrans.bat 启动软件，"
+            "或先启动后端服务后再点击“测试后端”。"
+        )
 
     def set_backend_health(self, health: BackendHealth) -> None:
         self.set_backend_connected(
@@ -248,6 +285,45 @@ class ClientMainWindow(QMainWindow):
 
     def _save_api_config_clicked(self) -> None:
         self.api_config_save_requested.emit(self.current_api_config())
+
+    def _copy_config_path_clicked(self) -> None:
+        QApplication.clipboard().setText(str(self.config.local_server_config_path))
+        self.record_system_message(
+            f"配置路径已复制：{self.config.local_server_config_path}"
+        )
+
+    def _open_readme_clicked(self) -> None:
+        self.readme_open_requested.emit(self.config.help_readme_path)
+
+    def _set_setup_status_from_backend(
+        self,
+        provider: str,
+        real_api: bool | None,
+        provider_configured: bool | None,
+    ) -> None:
+        if provider == "mock" or real_api is False:
+            self.setup_status_label.setText(
+                "当前正在使用模拟翻译。若要翻译真实截图，请先配置 API：在 API 配置中选择 "
+                "OpenAI 兼容，填写 Base URL、API Key 和模型名称，然后保存并重启后端。"
+            )
+            return
+
+        if real_api and provider_configured is False:
+            self.setup_status_label.setText(
+                "真实 API 配置不完整。请补齐 Base URL、API Key 和模型名称，"
+                "保存后重启后端或重新运行 Start ScreenTrans.bat。"
+            )
+            return
+
+        if real_api and provider_configured:
+            self.setup_status_label.setText(
+                "已连接真实 API。现在可以用 F1 截图，再按 F3 翻译。"
+            )
+            return
+
+        self.setup_status_label.setText(
+            "已连接后端。请检查服务类型和 API 配置是否符合你的使用方式。"
+        )
 
 
 def create_tray_icon(

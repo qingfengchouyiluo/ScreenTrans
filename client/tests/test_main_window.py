@@ -6,6 +6,7 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QApplication, QCheckBox, QGroupBox, QLineEdit, QPushButton
 
 from client.app.config import ClientConfig
+from client.app.translation.client import BackendHealth
 from client.app.ui.tray import ClientMainWindow, create_tray_icon, load_screentrans_icon
 from shared.local_server_config import LocalServerConfig
 
@@ -25,6 +26,7 @@ def test_main_window_exposes_language_and_backend_status_controls(tmp_path):
             api_key="test-key",
             model="test-vision-model",
         ),
+        help_readme_path=Path(tmp_path / "README.txt"),
     )
     window = ClientMainWindow(config)
 
@@ -47,6 +49,7 @@ def test_main_window_exposes_language_and_backend_status_controls(tmp_path):
         assert window.api_base_url_edit.text() == "http://127.0.0.1:8317/v1"
         assert window.api_model_edit.text() == "test-vision-model"
         assert window.api_key_edit.echoMode() == QLineEdit.EchoMode.Password
+        assert window.setup_status_label.text() == "正在检查后端和 API 配置..."
     finally:
         window.close()
         app.processEvents()
@@ -62,6 +65,7 @@ def test_main_window_emits_api_config_save_and_backend_test_signals(tmp_path):
         settings_path=Path(tmp_path / "settings.json"),
         local_server_config_path=Path(tmp_path / "server.local.ps1"),
         local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
     )
     window = ClientMainWindow(config)
     saved_configs: list[LocalServerConfig] = []
@@ -106,6 +110,7 @@ def test_main_window_uses_chinese_interface_text(tmp_path):
         settings_path=Path(tmp_path / "settings.json"),
         local_server_config_path=Path(tmp_path / "server.local.ps1"),
         local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
     )
     window = ClientMainWindow(config)
 
@@ -119,8 +124,18 @@ def test_main_window_uses_chinese_interface_text(tmp_path):
         assert window.status_label.text() == "就绪。"
         assert window.windowTitle() == "ScreenTrans"
         assert "API 配置" in group_titles
-        assert {"保存 API 配置", "测试后端", "隐藏"}.issubset(button_texts)
+        assert "首次使用提示" in group_titles
+        assert {
+            "保存 API 配置",
+            "测试后端",
+            "复制配置路径",
+            "打开使用说明",
+            "隐藏",
+        }.issubset(button_texts)
         assert "显示 API Key" in checkbox_texts
+        assert "Base URL" in window.first_use_help_label.text()
+        assert "API Key" in window.first_use_help_label.text()
+        assert "模型名称" in window.first_use_help_label.text()
 
         window.set_backend_connected(
             provider="openai_compatible",
@@ -138,6 +153,7 @@ def test_main_window_uses_chinese_interface_text(tmp_path):
         assert window.active_model_label.text() == "test-vision-model"
         assert window.provider_configured_label.text() == "完整"
         assert window.request_id_label.text() == "openai_compatible_123"
+        assert "已连接真实 API" in window.setup_status_label.text()
 
         duplicated_prefixes = [
             "后端地址：",
@@ -185,3 +201,101 @@ def test_screentrans_icon_asset_is_available():
     icon = load_screentrans_icon()
 
     assert not icon.isNull()
+
+
+def test_main_window_shows_first_use_guidance_for_mock_provider(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.1.0",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=Path(tmp_path / "scripts" / "server.local.ps1"),
+        local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
+    )
+    window = ClientMainWindow(config)
+
+    try:
+        window.set_backend_health(
+            BackendHealth(
+                status="ok",
+                app="ScreenTrans API",
+                version="0.1.0",
+                provider="mock",
+                real_api=False,
+                provider_configured=True,
+            )
+        )
+
+        assert "正在使用模拟翻译" in window.setup_status_label.text()
+        assert "配置 API" in window.setup_status_label.text()
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_main_window_shows_first_use_guidance_for_incomplete_real_api(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.1.0",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=Path(tmp_path / "scripts" / "server.local.ps1"),
+        local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
+    )
+    window = ClientMainWindow(config)
+
+    try:
+        window.set_backend_health(
+            BackendHealth(
+                status="ok",
+                app="ScreenTrans API",
+                version="0.1.0",
+                provider="openai_compatible",
+                real_api=True,
+                provider_configured=False,
+            )
+        )
+
+        assert "真实 API 配置不完整" in window.setup_status_label.text()
+        assert "Base URL" in window.setup_status_label.text()
+        assert "API Key" in window.setup_status_label.text()
+        assert "模型名称" in window.setup_status_label.text()
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_main_window_can_copy_config_path_and_request_readme(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    readme_path = Path(tmp_path / "README.txt")
+    config_path = Path(tmp_path / "scripts" / "server.local.ps1")
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.1.0",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=config_path,
+        local_server_config=LocalServerConfig(),
+        help_readme_path=readme_path,
+    )
+    window = ClientMainWindow(config)
+    opened_readmes: list[Path] = []
+    window.readme_open_requested.connect(opened_readmes.append)
+
+    try:
+        window.copy_config_path_button.click()
+        window.open_readme_button.click()
+
+        assert QApplication.clipboard().text() == str(config_path)
+        assert opened_readmes == [readme_path]
+        assert "配置路径已复制" in window.event_log.toPlainText()
+    finally:
+        window.close()
+        app.processEvents()

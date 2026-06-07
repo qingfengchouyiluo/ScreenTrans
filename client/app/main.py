@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+from pathlib import Path
 import sys
 
 from client.app.config import load_config
@@ -127,9 +128,23 @@ def run_app() -> int:
             "API 配置已保存。请重启后端，让后端读取新的配置。"
         )
 
+    def handle_readme_open(readme_path: Path) -> None:
+        resolved_path = Path(readme_path)
+        if not resolved_path.exists():
+            window.record_system_message(f"未找到使用说明：{resolved_path}")
+            return
+
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+
+        opened = QDesktopServices.openUrl(QUrl.fromLocalFile(str(resolved_path)))
+        if not opened:
+            window.record_system_message(f"无法打开使用说明：{resolved_path}")
+
     window.target_language_changed.connect(handle_target_language_changed)
     window.api_config_save_requested.connect(handle_api_config_save)
     window.backend_test_requested.connect(refresh_backend_health)
+    window.readme_open_requested.connect(handle_readme_open)
     bridge = HotkeyBridge()
     bridge.action_received.connect(controller.handle_hotkey_action)
 
