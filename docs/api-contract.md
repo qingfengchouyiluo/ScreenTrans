@@ -51,3 +51,20 @@ Error responses:
 - `422`: missing required form fields.
 
 The response returns structured text blocks with bounding boxes so the desktop client can render translated overlays locally in a later phase.
+
+## Provider Configuration
+
+Current supported provider:
+
+- `mock`: deterministic mock OCR and translation blocks.
+
+The backend reads the provider name at startup:
+
+```powershell
+$env:TRANSLATION_PROVIDER = "mock"
+.\scripts\run-server.ps1
+```
+
+If `TRANSLATION_PROVIDER` is not set, the backend falls back to `SCREENSHOT_TRANSLATOR_PROVIDER`, then to `mock`.
+
+Unsupported provider names fail at startup with a clear error. Real OCR or translation API providers should be added under `server/app/providers/` and registered in the provider factory.

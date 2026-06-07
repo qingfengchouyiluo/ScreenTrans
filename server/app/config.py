@@ -18,7 +18,15 @@ def load_config() -> ServerConfig:
         app_name="Screenshot Translator API",
         app_version="0.1.0",
         environment=os.getenv("SCREENSHOT_TRANSLATOR_ENV", "development"),
-        provider=os.getenv("SCREENSHOT_TRANSLATOR_PROVIDER", "mock"),
+        provider=_get_provider_name(),
         max_image_mb=int(os.getenv("SCREENSHOT_TRANSLATOR_MAX_IMAGE_MB", "10")),
     )
 
+
+def _get_provider_name() -> str:
+    value = (
+        os.getenv("TRANSLATION_PROVIDER")
+        or os.getenv("SCREENSHOT_TRANSLATOR_PROVIDER")
+        or "mock"
+    )
+    return value.strip().lower() or "mock"

@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from server.app.main import create_app
+from server.app.schemas.translate import TranslateImageResponse
 
 
 def make_png(width: int = 120, height: int = 80) -> bytes:
@@ -88,3 +89,46 @@ def test_translate_image_requires_target_language():
     )
 
     assert response.status_code == 422
+
+
+class RecordingTranslationService:
+    def __init__(self) -> None:
+        self.calls: list[tuple[int, int, str, str]] = []
+
+    def translate_image(
+        self,
+        image,
+        target_language: str,
+        source_language: str = "auto",
+    ) -> TranslateImageResponse:
+        self.calls.append(
+            (image.width, image.height, target_language, source_language)
+        )
+        return TranslateImageResponse(
+            request_id="custom_123",
+            source_language=source_language,
+            target_language=target_language,
+            image_width=image.width,
+            image_height=image.height,
+            blocks=[],
+        )
+
+
+def test_translate_image_uses_app_translation_service():
+    app = create_app()
+    service = RecordingTranslationService()
+    app.state.translation_service = service
+    client = TestClient(app)
+
+    response = client.post(
+        "/v1/translate-image",
+        files={"image": ("screen.png", make_png(120, 80), "image/png")},
+        data={
+            "target_language": "ja",
+            "source_language": "en",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["request_id"] == "custom_123"
+    assert service.calls == [(120, 80, "ja", "en")]

@@ -7,12 +7,19 @@ from fastapi import FastAPI
 from server.app.api.health import router as health_router
 from server.app.api.translate import router as translate_router
 from server.app.config import ServerConfig, load_config
+from server.app.providers.factory import create_translation_provider
+from server.app.services.translation_service import TranslationService
 
 
 def create_app(config: ServerConfig | None = None) -> FastAPI:
     resolved_config = config or load_config()
+    translation_provider = create_translation_provider(resolved_config)
+    translation_service = TranslationService(translation_provider)
+
     app = FastAPI(title=resolved_config.app_name, version=resolved_config.app_version)
     app.state.config = resolved_config
+    app.state.translation_provider = translation_provider
+    app.state.translation_service = translation_service
     app.include_router(health_router)
     app.include_router(translate_router)
     return app
@@ -23,6 +30,7 @@ app = create_app()
 
 def run_smoke_test() -> int:
     config = load_config()
+    create_translation_provider(config)
     print(
         f"server smoke ok: app={config.app_name}; "
         f"version={config.app_version}; provider={config.provider}"

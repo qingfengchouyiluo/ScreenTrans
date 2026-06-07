@@ -59,6 +59,15 @@ Smoke test without starting a long-running server:
 python -m server.app.main --smoke-test
 ```
 
+Backend translation provider selection:
+
+```powershell
+$env:TRANSLATION_PROVIDER = "mock"
+.\scripts\run-server.ps1
+```
+
+The only supported provider in the current MVP is `mock`. Future real OCR or translation providers should be added on the server side so users never need to enter API keys in the desktop client.
+
 ## Test
 
 ```powershell
@@ -72,4 +81,3 @@ python -m pytest client\tests server\tests
 - Pin-to-screen is not implemented yet.
 - Translation is not implemented yet.
 - API keys must never be placed in the client.
-

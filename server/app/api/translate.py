@@ -4,7 +4,6 @@ from fastapi import APIRouter, File, Form, Request, UploadFile
 
 from server.app.schemas.translate import TranslateImageResponse
 from server.app.services.image_validation import validate_uploaded_image
-from server.app.services.translation_service import TranslationService
 
 router = APIRouter(tags=["translation"])
 
@@ -20,10 +19,9 @@ async def translate_image(
 ) -> TranslateImageResponse:
     config = request.app.state.config
     uploaded = await validate_uploaded_image(image, max_image_mb=config.max_image_mb)
-    service = TranslationService()
+    service = request.app.state.translation_service
     return service.translate_image(
         image=uploaded,
         target_language=target_language,
         source_language=source_language,
     )
-
