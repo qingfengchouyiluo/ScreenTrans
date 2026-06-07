@@ -161,22 +161,32 @@ def create_controller(
     target_language: str = "zh-CN",
     client_version: str = "0.1.0",
     translation_result_sink: Callable[[TranslationResult], None] | None = None,
+    provider_getter: Callable[[], str] | None = None,
+    state_changed_sink: Callable[[], None] | None = None,
 ) -> ClientController:
-    return ClientController(
-        state=state,
-        message_sink=messages.append,
-        status_sink=(statuses if statuses is not None else []).append,
-        selection_factory=lambda: session or FakeSelectionSession(),
-        screen_capture=capture or FakeCapture(),
-        pin_manager=pin_manager or FakePinManager(),
-        preview_manager=preview_manager or FakePreviewManager(),
-        translation_client=translation_client or FakeTranslationClient(),
-        translation_renderer=translation_renderer or FakeTranslationRenderer(),
-        translation_task_runner=translation_task_runner
+    kwargs = {
+        "state": state,
+        "message_sink": messages.append,
+        "status_sink": (statuses if statuses is not None else []).append,
+        "selection_factory": lambda: session or FakeSelectionSession(),
+        "screen_capture": capture or FakeCapture(),
+        "pin_manager": pin_manager or FakePinManager(),
+        "preview_manager": preview_manager or FakePreviewManager(),
+        "translation_client": translation_client or FakeTranslationClient(),
+        "translation_renderer": translation_renderer or FakeTranslationRenderer(),
+        "translation_task_runner": translation_task_runner
         or ImmediateTranslationTaskRunner(),
-        target_language=target_language,
-        client_version=client_version,
-        translation_result_sink=translation_result_sink,
+        "target_language": target_language,
+        "client_version": client_version,
+        "translation_result_sink": translation_result_sink,
+    }
+    if provider_getter is not None:
+        kwargs["provider_getter"] = provider_getter
+    if state_changed_sink is not None:
+        kwargs["state_changed_sink"] = state_changed_sink
+
+    return ClientController(
+        **kwargs,
     )
 
 
@@ -343,6 +353,42 @@ def test_translate_hotkey_starts_background_task_then_pins_result():
         "已贴出翻译截图：120 x 80 px。",
         "翻译请求完成。",
     ]
+
+
+def test_translate_hotkey_records_in_memory_history_and_notifies_state_change():
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=1, y=2, width=120, height=80),
+        width=120,
+        height=80,
+        png_bytes=b"png",
+    )
+    state = ClientState(latest_screenshot=screenshot)
+    messages: list[str] = []
+    state_changes: list[bool] = []
+    translation_renderer = FakeTranslationRenderer()
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        translation_renderer=translation_renderer,
+        target_language="ja",
+        provider_getter=lambda: "openai_compatible",
+        state_changed_sink=lambda: state_changes.append(True),
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+
+    assert len(state.translation_history) == 1
+    entry = state.translation_history[0]
+    assert entry.target_language == "ja"
+    assert entry.provider == "openai_compatible"
+    assert entry.request_id == "mock_123"
+    assert entry.screenshot_width == 120
+    assert entry.screenshot_height == 80
+    assert entry.block_count == 1
+    assert entry.translated_text == "Mock translated text"
+    assert entry.original_screenshot is screenshot
+    assert entry.translated_screenshot is translation_renderer.rendered_screenshot
+    assert state_changes
 
 
 def test_translate_hotkey_uses_updated_target_language():

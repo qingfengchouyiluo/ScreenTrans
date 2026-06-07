@@ -9,7 +9,7 @@ from client.app.config import load_config
 from client.app.config import save_target_language
 from client.app.config import TARGET_LANGUAGE_OPTIONS
 from client.app.controller import ClientController
-from client.app.hotkeys import HotkeyRegistry
+from client.app.hotkeys import HotkeyAction, HotkeyRegistry
 from client.app.pinboard.pin_manager import PinManager
 from client.app.pinboard.preview_manager import PreviewManager
 from client.app.screenshot.capture import MssScreenCapture
@@ -69,13 +69,24 @@ def run_app() -> int:
     if not app_icon.isNull():
         window.setWindowIcon(app_icon)
     translation_client = TranslationApiClient(config.backend_url)
+    pin_manager = PinManager()
+
+    def refresh_client_views() -> None:
+        window.set_translation_history(state.translation_history)
+        window.update_pinboard_status(
+            screenshot=state.latest_screenshot,
+            translated_screenshot=state.latest_translated_screenshot,
+            request_id=state.latest_translation_request_id,
+            pin_count=len(pin_manager.windows),
+        )
+
     controller = ClientController(
         state=state,
         message_sink=window.record_system_message,
         status_sink=window.set_status_message,
         selection_factory=QtManualSelectionSession,
         screen_capture=MssScreenCapture(),
-        pin_manager=PinManager(),
+        pin_manager=pin_manager,
         preview_manager=PreviewManager(),
         translation_client=translation_client,
         translation_renderer=TranslationOverlayRenderer(),
@@ -85,6 +96,8 @@ def run_app() -> int:
         translation_result_sink=lambda result: window.set_last_request_id(
             result.request_id
         ),
+        provider_getter=lambda: window.provider_label.text(),
+        state_changed_sink=refresh_client_views,
     )
 
     def handle_target_language_changed(target_language: str) -> None:
@@ -141,10 +154,37 @@ def run_app() -> int:
         if not opened:
             window.record_system_message(f"无法打开使用说明：{resolved_path}")
 
+    def handle_history_repin(entry) -> None:
+        try:
+            pin_manager.pin(
+                entry.translated_screenshot,
+                alternate_screenshot=entry.original_screenshot,
+            )
+        except Exception as exc:
+            logger.exception("Unable to repin history translation")
+            window.record_system_message(f"重新贴图失败：{exc}")
+            return
+
+        refresh_client_views()
+        window.record_system_message(f"已重新贴出翻译结果：{entry.request_id}")
+
+    def handle_close_all_pins() -> None:
+        pin_manager.close_all()
+        refresh_client_views()
+        window.record_system_message("已关闭所有贴图窗口。")
+
     window.target_language_changed.connect(handle_target_language_changed)
     window.api_config_save_requested.connect(handle_api_config_save)
     window.backend_test_requested.connect(refresh_backend_health)
     window.readme_open_requested.connect(handle_readme_open)
+    window.repin_translation_requested.connect(handle_history_repin)
+    window.pin_latest_requested.connect(
+        lambda: controller.handle_hotkey_action(HotkeyAction.PIN)
+    )
+    window.translate_latest_requested.connect(
+        lambda: controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+    )
+    window.close_all_pins_requested.connect(handle_close_all_pins)
     bridge = HotkeyBridge()
     bridge.action_received.connect(controller.handle_hotkey_action)
 

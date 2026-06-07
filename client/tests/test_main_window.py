@@ -1,11 +1,21 @@
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QApplication, QCheckBox, QGroupBox, QLineEdit, QPushButton
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QGroupBox,
+    QLineEdit,
+    QPushButton,
+    QScrollArea,
+)
 
 from client.app.config import ClientConfig
+from client.app.screenshot.capture import CapturedScreenshot, ScreenRegion
 from client.app.translation.client import BackendHealth
 from client.app.ui.tray import ClientMainWindow, create_tray_icon, load_screentrans_icon
 from shared.local_server_config import LocalServerConfig
@@ -155,6 +165,124 @@ def test_main_window_keeps_settings_status_labels_after_home_cards(tmp_path):
         app.processEvents()
 
 
+def test_main_window_history_page_displays_recent_result_and_actions(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.1.0",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=Path(tmp_path / "server.local.ps1"),
+        local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
+    )
+    original = CapturedScreenshot(
+        region=ScreenRegion(x=0, y=0, width=240, height=120),
+        width=240,
+        height=120,
+        png_bytes=b"original",
+    )
+    translated = CapturedScreenshot(
+        region=ScreenRegion(x=0, y=0, width=240, height=120),
+        width=240,
+        height=120,
+        png_bytes=b"translated",
+    )
+    entry = SimpleNamespace(
+        timestamp=datetime(2026, 6, 7, 21, 30),
+        target_language="zh-CN",
+        provider="openai_compatible",
+        request_id="req_123",
+        screenshot_width=240,
+        screenshot_height=120,
+        block_count=2,
+        translated_text="第一行译文\n第二行译文",
+        original_screenshot=original,
+        translated_screenshot=translated,
+    )
+    window = ClientMainWindow(config)
+    repinned: list[object] = []
+    window.repin_translation_requested.connect(repinned.append)
+
+    try:
+        window.set_translation_history([entry])
+        window.nav_buttons["历史记录"].click()
+
+        assert window.page_stack.currentWidget() is window.history_page
+        assert window.history_empty_label.isVisible() is False
+        assert len(window.history_result_labels) == 1
+        summary = window.history_result_labels[0].text()
+        assert "req_123" in summary
+        assert "openai_compatible" in summary
+        assert "240 x 120" in summary
+        assert "2 个文本块" in summary
+
+        window.history_copy_buttons[0].click()
+        assert QApplication.clipboard().text() == "第一行译文\n第二行译文"
+
+        window.history_repin_buttons[0].click()
+        assert repinned == [entry]
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_main_window_pinboard_page_displays_state_and_emits_actions(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.1.0",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=Path(tmp_path / "server.local.ps1"),
+        local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
+    )
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=0, y=0, width=320, height=180),
+        width=320,
+        height=180,
+        png_bytes=b"png",
+    )
+    translated = CapturedScreenshot(
+        region=ScreenRegion(x=0, y=0, width=320, height=180),
+        width=320,
+        height=180,
+        png_bytes=b"translated",
+    )
+    window = ClientMainWindow(config)
+    actions: list[str] = []
+    window.pin_latest_requested.connect(lambda: actions.append("pin"))
+    window.translate_latest_requested.connect(lambda: actions.append("translate"))
+    window.close_all_pins_requested.connect(lambda: actions.append("close_all"))
+
+    try:
+        window.update_pinboard_status(
+            screenshot=screenshot,
+            translated_screenshot=translated,
+            request_id="req_123",
+            pin_count=3,
+        )
+        window.nav_buttons["截图贴图"].click()
+
+        assert window.page_stack.currentWidget() is window.pinboard_page
+        assert window.pinboard_screenshot_value_label.text() == "320 x 180 px"
+        assert window.pinboard_translated_value_label.text() == "已有译图"
+        assert window.pinboard_request_id_value_label.text() == "req_123"
+        assert window.pinboard_pin_count_value_label.text() == "3"
+
+        window.pinboard_repin_button.click()
+        window.pinboard_translate_button.click()
+        window.pinboard_close_all_button.click()
+
+        assert actions == ["pin", "translate", "close_all"]
+    finally:
+        window.close()
+        app.processEvents()
+
+
 def test_main_window_emits_api_config_save_and_backend_test_signals(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
@@ -195,6 +323,40 @@ def test_main_window_emits_api_config_save_and_backend_test_signals(tmp_path):
             )
         ]
         assert backend_tests == [True]
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_main_window_api_settings_layout_has_breathing_room(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.1.0",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=Path(tmp_path / "server.local.ps1"),
+        local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
+    )
+    window = ClientMainWindow(config)
+
+    try:
+        left, top, right, bottom = window.api_layout.getContentsMargins()
+
+        assert window.api_layout.verticalSpacing() >= 10
+        assert window.api_layout.horizontalSpacing() >= 16
+        assert (left, top, right, bottom) == (18, 16, 18, 16)
+        assert window.api_provider_combo.minimumHeight() >= 30
+        assert window.api_base_url_edit.minimumHeight() >= 30
+        assert window.api_key_edit.minimumHeight() >= 30
+        assert window.api_model_edit.minimumHeight() >= 30
+        assert window.save_api_config_button.minimumHeight() >= 32
+        assert window.test_backend_button.minimumHeight() >= 32
+        assert window.api_group.minimumHeight() >= 250
+        assert isinstance(window.settings_scroll_area, QScrollArea)
+        assert window.settings_scroll_area.widgetResizable() is True
     finally:
         window.close()
         app.processEvents()
