@@ -55,6 +55,106 @@ def test_main_window_exposes_language_and_backend_status_controls(tmp_path):
         app.processEvents()
 
 
+def test_main_window_has_sidebar_navigation_and_home_skeleton(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.1.0",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=Path(tmp_path / "server.local.ps1"),
+        local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
+    )
+    window = ClientMainWindow(config)
+
+    try:
+        assert window.home_title_label.text() == "截图翻译，贴回原处"
+        assert "F1 框选截图" in window.home_shortcut_label.text()
+        assert "F2 固定贴图" in window.home_shortcut_label.text()
+        assert "F3 翻译当前截图" in window.home_shortcut_label.text()
+        assert list(window.nav_buttons) == ["首页", "历史记录", "截图贴图", "设置"]
+        assert window.page_stack.currentWidget() is window.home_page
+
+        window.nav_buttons["设置"].click()
+        assert window.page_stack.currentWidget() is window.settings_page
+
+        window.nav_buttons["首页"].click()
+        assert window.page_stack.currentWidget() is window.home_page
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_main_window_home_status_cards_update_from_backend_health(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.1.0",
+        backend_url="http://127.0.0.1:8000",
+        target_language="ko",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=Path(tmp_path / "server.local.ps1"),
+        local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
+    )
+    window = ClientMainWindow(config)
+
+    try:
+        window.set_backend_connected(
+            provider="openai_compatible",
+            real_api=True,
+            base_url="http://127.0.0.1:8317/v1",
+            model="test-vision-model",
+            provider_configured=True,
+        )
+        window.set_last_request_id("openai_compatible_123")
+
+        assert "한국어" in window.home_language_value_label.text()
+        assert window.home_page.isAncestorOf(window.home_connection_value_label)
+        assert window.home_page.isAncestorOf(window.home_provider_value_label)
+        assert window.home_page.isAncestorOf(window.home_real_api_value_label)
+        assert window.home_page.isAncestorOf(window.home_request_id_value_label)
+        assert window.home_connection_value_label.text() == "已连接"
+        assert window.home_provider_value_label.text() == "openai_compatible"
+        assert window.home_real_api_value_label.text() == "是"
+        assert window.home_request_id_value_label.text() == "openai_compatible_123"
+        assert window.connection_label.text() == "已连接"
+        assert window.provider_label.text() == "openai_compatible"
+        assert window.real_api_label.text() == "是"
+        assert window.request_id_label.text() == "openai_compatible_123"
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_main_window_keeps_settings_status_labels_after_home_cards(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.1.0",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=Path(tmp_path / "server.local.ps1"),
+        local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
+    )
+    window = ClientMainWindow(config)
+
+    try:
+        window.nav_buttons["设置"].click()
+
+        assert window.settings_page.isAncestorOf(window.connection_label)
+        assert window.settings_page.isAncestorOf(window.provider_label)
+        assert window.settings_page.isAncestorOf(window.real_api_label)
+        assert window.settings_page.isAncestorOf(window.request_id_label)
+    finally:
+        window.close()
+        app.processEvents()
+
+
 def test_main_window_emits_api_config_save_and_backend_test_signals(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
