@@ -205,10 +205,10 @@ def test_capture_hotkey_starts_selection_and_stores_screenshot():
     assert state.latest_screenshot.width == 300
     assert state.latest_screenshot.height == 120
     assert preview_manager.previewed_screenshots == [state.latest_screenshot]
-    assert statuses[-1] == "Screenshot captured: 300 x 120 px."
+    assert statuses[-1] == "截图完成：300 x 120 px。"
     assert messages[-2:] == [
-        "Screenshot captured: 300 x 120 px.",
-        "Screenshot preview shown. Press F2 to pin or Esc to close preview.",
+        "截图完成：300 x 120 px。",
+        "已显示截图预览。按 F2 贴图，或按 Esc 关闭预览。",
     ]
 
 
@@ -226,7 +226,7 @@ def test_capture_cancel_logs_without_screenshot():
     session.on_cancelled()
 
     assert state.latest_screenshot is None
-    assert messages[-1] == "Screenshot selection cancelled."
+    assert messages[-1] == "已取消截图选区。"
 
 
 def test_pin_hotkey_without_screenshot_prompts_for_capture_first():
@@ -244,8 +244,8 @@ def test_pin_hotkey_without_screenshot_prompts_for_capture_first():
     controller.handle_hotkey_action(HotkeyAction.PIN)
 
     assert pin_manager.pinned_screenshots == []
-    assert statuses[-1] == "No screenshot available to pin. Press F1 first."
-    assert messages[-1] == "No screenshot available to pin. Press F1 first."
+    assert statuses[-1] == "还没有可贴图的截图，请先按 F1 截图。"
+    assert messages[-1] == "还没有可贴图的截图，请先按 F1 截图。"
 
 
 def test_pin_hotkey_pins_latest_screenshot():
@@ -269,8 +269,8 @@ def test_pin_hotkey_pins_latest_screenshot():
     controller.handle_hotkey_action(HotkeyAction.PIN)
 
     assert pin_manager.pinned_screenshots == [screenshot]
-    assert statuses[-1] == "Pinned screenshot: 200 x 100 px."
-    assert messages[-1] == "Pinned screenshot: 200 x 100 px."
+    assert statuses[-1] == "已贴出截图：200 x 100 px。"
+    assert messages[-1] == "已贴出截图：200 x 100 px。"
 
 
 def test_translate_hotkey_without_screenshot_prompts_for_capture_first():
@@ -288,8 +288,8 @@ def test_translate_hotkey_without_screenshot_prompts_for_capture_first():
     controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
 
     assert translation_client.calls == []
-    assert statuses[-1] == "No screenshot available to translate. Press F1 first."
-    assert messages[-1] == "No screenshot available to translate. Press F1 first."
+    assert statuses[-1] == "还没有可翻译的截图，请先按 F1 截图。"
+    assert messages[-1] == "还没有可翻译的截图，请先按 F1 截图。"
 
 
 def test_translate_hotkey_starts_background_task_then_pins_result():
@@ -336,12 +336,12 @@ def test_translate_hotkey_starts_background_task_then_pins_result():
     assert pin_manager.pinned_alternates == [screenshot]
     assert state.latest_translated_screenshot is translation_renderer.rendered_screenshot
     assert state.latest_translation_request_id == "mock_123"
-    assert statuses[-1] == "Translated screenshot pinned: 120 x 80 px."
+    assert statuses[-1] == "已贴出翻译截图：120 x 80 px。"
     assert messages[-4:] == [
-        "Translation result: mock_123, 120 x 80 px, 1 block(s).",
-        "Block block-1: bbox=[10, 20, 80, 24], translated_text=Mock translated text",
-        "Translated screenshot pinned: 120 x 80 px.",
-        "Translation request completed.",
+        "翻译结果：mock_123，120 x 80 px，1 个文本块。",
+        "文本块 block-1：bbox=[10, 20, 80, 24]，译文=Mock translated text",
+        "已贴出翻译截图：120 x 80 px。",
+        "翻译请求完成。",
     ]
 
 
@@ -366,7 +366,7 @@ def test_translate_hotkey_uses_updated_target_language():
     controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
 
     assert translation_client.calls == [(screenshot, "ja", "0.1.0")]
-    assert messages[-1] == "Translation request completed."
+    assert messages[-1] == "翻译请求完成。"
 
 
 def test_translation_result_sink_receives_request_id():
@@ -414,8 +414,8 @@ def test_translate_hotkey_rejects_duplicate_request_while_running():
     controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
 
     assert len(translation_task_runner.jobs) == 1
-    assert statuses[-1] == "Translation is already running."
-    assert messages[-1] == "Translation is already running."
+    assert statuses[-1] == "翻译正在进行中。"
+    assert messages[-1] == "翻译正在进行中。"
 
 
 def test_translate_hotkey_logs_background_task_failure():
@@ -439,15 +439,14 @@ def test_translate_hotkey_logs_background_task_failure():
     controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
     translation_task_runner.fail_next(
         RuntimeError(
-            "Unable to reach translation backend at http://127.0.0.1:8000. "
-            "Start the backend and try again."
+            "无法连接翻译后端 http://127.0.0.1:8000。请先启动后端再重试。"
         )
     )
 
     assert state.latest_translation_request_id is None
     assert state.latest_translated_screenshot is None
-    assert statuses[-1] == "Translation request failed."
+    assert statuses[-1] == "翻译请求失败。"
     assert messages[-1] == (
-        "Translation request failed: Unable to reach translation backend at "
-        "http://127.0.0.1:8000. Start the backend and try again."
+        "翻译请求失败：无法连接翻译后端 "
+        "http://127.0.0.1:8000。请先启动后端再重试。"
     )

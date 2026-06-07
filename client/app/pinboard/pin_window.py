@@ -12,7 +12,7 @@ class PinWindow(QWidget):
         self,
         screenshot: CapturedScreenshot,
         alternate_screenshot: CapturedScreenshot | None = None,
-        title: str = "Pinned Screenshot",
+        title: str = "截图贴图",
         tooltip: str = "Drag to move. Click to toggle image if available. Right-click or press Esc to close.",
     ) -> None:
         super().__init__()
@@ -65,7 +65,7 @@ class PinWindow(QWidget):
     def _load_pixmap(self, screenshot: CapturedScreenshot) -> QPixmap:
         pixmap = QPixmap()
         if not pixmap.loadFromData(screenshot.png_bytes, "PNG"):
-            raise ValueError("Unable to load pinned screenshot image.")
+            raise ValueError("无法加载贴图截图。")
         return pixmap
 
     def mousePressEvent(self, event: QMouseEvent) -> None:

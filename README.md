@@ -109,7 +109,7 @@ $env:CPAMC_MODEL = "<your vision model name>"
 
 Standard OpenAI-compatible environment names are also accepted: `OPENAI_BASE_URL`, `OPENAI_API_KEY`, and `OPENAI_MODEL`.
 
-Provider API keys stay on the server side so users never need to enter API keys in the desktop client. The OpenAI-compatible provider requires a custom Base URL and does not default to the official OpenAI API.
+Provider API keys are saved only to the local ignored backend config file when using the desktop client's API settings. The OpenAI-compatible provider requires a custom Base URL and does not default to the official OpenAI API.
 
 ## Test
 

@@ -10,7 +10,8 @@ Current stage:
 - `F2` pins the latest screenshot as a frameless always-on-top window.
 - `F3` uploads the latest screenshot to the backend translation endpoint in a background task, shows `正在翻译...`, renders translated text over the screenshot, and pins the translated image.
 - The client can choose and save the target language: Simplified Chinese, English, Japanese, or Korean.
-- The client window shows backend connection status, provider, and the latest translation request ID.
+- The client window uses Chinese labels and shows backend connection status, provider, real API status, active Base URL, active model, and the latest translation request ID.
+- The client can save OpenAI-compatible API configuration to the local ignored backend config file.
 - Triggered actions are shown in the client window status area and event log.
 - The backend can start and respond to `/health`.
 - If the backend is not running or the request fails, the client event log shows a clear translation failure message.
@@ -20,11 +21,11 @@ Current stage:
 1. Start the client with `.\scripts\run-client.ps1`.
 2. Keep the client running.
 3. Press `F1`.
-4. Confirm the window shows `F1 detected: capture action queued.`
+4. Confirm the window shows `已识别 F1：准备截图。`
 5. Press `F2`.
-6. Confirm the window shows `F2 detected: pin action queued.`
+6. Confirm the window shows `已识别 F2：准备贴图。`
 7. Press `F3`.
-8. Confirm the window shows `F3 detected: translate action queued.`
+8. Confirm the window shows `已识别 F3：准备翻译。`
 9. With Chrome focused, press `F1`.
 10. Confirm Chrome does not open its help page.
 11. Quit the app from the tray menu to release the hotkeys.
@@ -35,20 +36,20 @@ Current stage:
 2. Press `F1`.
 3. Drag a rectangle on the fullscreen translucent overlay.
 4. Release the mouse.
-5. Confirm the client event log shows a message like `Screenshot captured: 640 x 360 px.`
+5. Confirm the client event log shows a message like `截图完成：640 x 360 px。`
 6. Confirm a temporary screenshot preview appears at the captured screen position.
 7. Press `Esc` while the preview window is focused, or right-click it.
 8. Confirm the preview closes.
 9. Press `F1` again.
 10. Press `Esc` while the selection overlay is visible.
-11. Confirm the client event log shows `Screenshot selection cancelled.`
+11. Confirm the client event log shows `已取消截图选区。`
 12. Quit the app from the tray menu to release the hotkeys.
 
 ## Manual Pin Check
 
 1. Start the client with `.\scripts\run-client.ps1`.
 2. Press `F2` before taking a screenshot.
-3. Confirm the client event log shows `No screenshot available to pin. Press F1 first.`
+3. Confirm the client event log shows `还没有可贴图的截图，请先按 F1 截图。`
 4. Press `F1`.
 5. Drag a rectangle and release the mouse.
 6. Confirm the temporary preview appears.
@@ -75,28 +76,41 @@ Current stage:
 3. Run `cd "C:\Users\qq910025429\Documents\Screenshot translation"`.
 4. Start the client with `.\scripts\run-client.ps1`.
 5. Press `F3` before taking a screenshot.
-6. Confirm the client event log shows `No screenshot available to translate. Press F1 first.`
+6. Confirm the client event log shows `还没有可翻译的截图，请先按 F1 截图。`
 7. Press `F1`.
 8. Drag a rectangle and release the mouse.
 9. Press `F3`.
 10. Confirm the client event log immediately shows `正在翻译...`.
 11. Confirm the client window stays usable while the request is running.
-12. Confirm the client event log shows `Translation result: ...`, a `Block ... bbox=...` line, `Translated screenshot pinned: ...`, and `Translation request completed.`
-13. Confirm the client `Request ID` field updates to the latest request ID, such as `mock_...` or `openai_compatible_...`.
+12. Confirm the client event log shows `翻译结果：...`, a `文本块 ... bbox=...` line, `已贴出翻译截图：...`, and `翻译请求完成。`
+13. Confirm the client `请求 ID` field updates to the latest request ID, such as `mock_...` or `openai_compatible_...`.
 14. Confirm a new pinned screenshot appears with translated text drawn over the original screenshot.
 
 ## Manual Client Settings Check
 
 1. Start the backend with `.\scripts\run-server.ps1`.
 2. Start the client with `.\scripts\run-client.ps1`.
-3. Confirm the client window shows `Connection: connected`.
+3. Confirm the client window shows `连接状态：已连接`.
 4. Confirm the client window shows the current backend provider, such as `mock` or `openai_compatible`.
-5. Change `Target language` to `English (en)`.
+5. Change `目标语言` to `English (en)`.
 6. Quit and restart the client.
-7. Confirm `Target language` is still `English (en)`.
+7. Confirm `目标语言` is still `English (en)`.
 8. Press `F1`, capture a region, then press `F3`.
-9. Confirm the backend receives the selected target language and the client updates `Request ID`.
-10. Change `Target language` back to `简体中文 (zh-CN)` if you want Chinese translation by default.
+9. Confirm the backend receives the selected target language and the client updates `请求 ID`.
+10. Change `目标语言` back to `简体中文 (zh-CN)` if you want Chinese translation by default.
+
+## Manual API Configuration Check
+
+1. Start the client with `.\scripts\run-client.ps1`.
+2. In `API 配置`, set `服务类型` to `OpenAI 兼容 (openai_compatible)`.
+3. Fill `Base URL`, `API Key`, and `Model`.
+4. Confirm the API Key field is hidden by default.
+5. Check `显示 API Key`, confirm the field becomes visible, then uncheck it.
+6. Click `保存 API 配置`.
+7. Confirm the event log says the API configuration was saved.
+8. Restart the backend with `.\scripts\run-server.ps1`.
+9. Click `测试后端` in the client.
+10. Confirm `连接状态` shows `已连接`, `真实 API` shows `是`, and the active Base URL and model match the saved configuration.
 
 ## Manual Client Translation Failure Check
 
@@ -106,7 +120,7 @@ Current stage:
 4. Drag a rectangle and release the mouse.
 5. Press `F3`.
 6. Confirm the client event log first shows `正在翻译...`.
-7. Confirm the client event log then shows `Translation request failed: Unable to reach translation backend...`.
+7. Confirm the client event log then shows `翻译请求失败：无法连接翻译后端...`.
 8. Start the backend with `.\scripts\run-server.ps1`.
 9. Press `F3` again.
 10. Confirm translation can run again after the earlier failure.

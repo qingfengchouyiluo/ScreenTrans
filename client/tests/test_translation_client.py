@@ -85,7 +85,7 @@ def test_translation_api_client_raises_clear_error_for_server_failure():
             client_version="0.1.0",
         )
     except RuntimeError as exc:
-        assert "Translation request failed with status 500" in str(exc)
+        assert "翻译请求失败，状态码 500" in str(exc)
     else:
         raise AssertionError("Expected translation failure")
 
@@ -112,11 +112,8 @@ def test_translation_api_client_raises_clear_error_for_connection_failure():
             client_version="0.1.0",
         )
     except RuntimeError as exc:
-        assert (
-            "Unable to reach translation backend at http://127.0.0.1:8000"
-            in str(exc)
-        )
-        assert "Start the backend and try again." in str(exc)
+        assert "无法连接翻译后端 http://127.0.0.1:8000" in str(exc)
+        assert "请先启动后端再重试" in str(exc)
     else:
         raise AssertionError("Expected translation connection failure")
 
@@ -145,9 +142,9 @@ def test_translation_api_client_raises_clear_error_for_translation_timeout():
         )
 
     message = str(exc_info.value)
-    assert "Translation request timed out after 45 seconds" in message
-    assert "backend is connected" in message
-    assert "upstream model or API may be slow" in message
+    assert "翻译请求超过 45 秒仍未完成" in message
+    assert "后端已经连接" in message
+    assert "上游模型或 API 可能响应较慢" in message
 
 
 def test_translation_api_client_default_timeout_supports_slow_vision_models():
@@ -166,6 +163,10 @@ def test_translation_api_client_reads_backend_health_provider():
                 "app": "Screenshot Translator API",
                 "version": "0.1.0",
                 "provider": "openai_compatible",
+                "real_api": True,
+                "provider_configured": True,
+                "openai_compatible_base_url": "http://127.0.0.1:8317/v1",
+                "openai_compatible_model": "local-file-model",
             },
         )
 
@@ -179,6 +180,10 @@ def test_translation_api_client_reads_backend_health_provider():
     assert requests[0].url == "http://127.0.0.1:8000/health"
     assert health.status == "ok"
     assert health.provider == "openai_compatible"
+    assert health.real_api is True
+    assert health.provider_configured is True
+    assert health.openai_compatible_base_url == "http://127.0.0.1:8317/v1"
+    assert health.openai_compatible_model == "local-file-model"
 
 
 def test_translation_api_client_raises_clear_error_for_health_connection_failure():
@@ -193,6 +198,6 @@ def test_translation_api_client_raises_clear_error_for_health_connection_failure
     try:
         api_client.get_backend_health()
     except RuntimeError as exc:
-        assert "Unable to reach translation backend health endpoint" in str(exc)
+        assert "无法连接后端健康检查接口" in str(exc)
     else:
         raise AssertionError("Expected backend health connection failure")

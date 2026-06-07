@@ -14,8 +14,8 @@ class PreviewManager:
         self._window_factory = window_factory or (
             lambda screenshot: PinWindow(
                 screenshot,
-                title="Screenshot Preview",
-                tooltip="Preview of latest capture. Drag to move. Press F2 to pin, or press Esc/right-click to close.",
+                title="截图预览",
+                tooltip="最新截图预览。可拖动移动，按 F2 贴图，按 Esc 或右键关闭。",
             )
         )
         self._window: object | None = None

@@ -7,6 +7,11 @@ from pathlib import Path
 from client.app.settings.defaults import DEFAULT_BACKEND_URL, DEFAULT_TARGET_LANGUAGE
 from client.app.settings.store import default_settings_path, load_user_settings
 from client.app.settings.store import save_user_settings
+from shared.local_server_config import (
+    LocalServerConfig,
+    default_local_server_config_path,
+    load_local_server_config,
+)
 
 
 TARGET_LANGUAGE_OPTIONS: dict[str, str] = {
@@ -24,6 +29,8 @@ class ClientConfig:
     backend_url: str
     target_language: str
     settings_path: Path
+    local_server_config_path: Path
+    local_server_config: LocalServerConfig
 
 
 def load_config(settings_path: Path | None = None) -> ClientConfig:
@@ -45,6 +52,8 @@ def load_config(settings_path: Path | None = None) -> ClientConfig:
         ),
         target_language=target_language,
         settings_path=resolved_settings_path,
+        local_server_config_path=default_local_server_config_path(),
+        local_server_config=load_local_server_config(default_local_server_config_path()),
     )
 
 

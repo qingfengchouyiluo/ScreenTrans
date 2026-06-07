@@ -36,6 +36,10 @@ class BackendHealth:
     app: str
     version: str
     provider: str
+    real_api: bool = False
+    provider_configured: bool = False
+    openai_compatible_base_url: str = ""
+    openai_compatible_model: str = ""
 
 
 class ScreenshotTranslationClient(Protocol):
@@ -85,20 +89,19 @@ class TranslationApiClient:
             )
         except httpx.TimeoutException as exc:
             raise RuntimeError(
-                "Translation request timed out after "
-                f"{self._format_timeout_seconds()} seconds. The backend is connected, "
-                "but the upstream model or API may be slow. Try a smaller screenshot "
-                "region or wait and retry."
+                f"翻译请求超过 {self._format_timeout_seconds()} 秒仍未完成。"
+                "后端已经连接，但上游模型或 API 可能响应较慢。"
+                "可以尝试截取更小的区域，或稍后重试。"
             ) from exc
         except httpx.RequestError as exc:
             raise RuntimeError(
-                f"Unable to reach translation backend at {self._backend_url}. "
-                f"Start the backend and try again. Details: {exc}"
+                f"无法连接翻译后端 {self._backend_url}。"
+                f"请先启动后端再重试。详情：{exc}"
             ) from exc
 
         if response.status_code >= 400:
             raise RuntimeError(
-                f"Translation request failed with status {response.status_code}: "
+                f"翻译请求失败，状态码 {response.status_code}："
                 f"{response.text}"
             )
 
@@ -112,14 +115,14 @@ class TranslationApiClient:
             )
         except httpx.RequestError as exc:
             raise RuntimeError(
-                "Unable to reach translation backend health endpoint at "
-                f"{self._backend_url}/health. Start the backend and try again. "
-                f"Details: {exc}"
+                "无法连接后端健康检查接口 "
+                f"{self._backend_url}/health。请先启动后端再重试。"
+                f"详情：{exc}"
             ) from exc
 
         if response.status_code >= 400:
             raise RuntimeError(
-                f"Backend health check failed with status {response.status_code}: "
+                f"后端健康检查失败，状态码 {response.status_code}："
                 f"{response.text}"
             )
 
@@ -157,4 +160,10 @@ def _parse_backend_health(payload: dict) -> BackendHealth:
         app=str(payload["app"]),
         version=str(payload["version"]),
         provider=str(payload["provider"]),
+        real_api=bool(payload.get("real_api", False)),
+        provider_configured=bool(payload.get("provider_configured", False)),
+        openai_compatible_base_url=str(
+            payload.get("openai_compatible_base_url") or ""
+        ),
+        openai_compatible_model=str(payload.get("openai_compatible_model") or ""),
     )

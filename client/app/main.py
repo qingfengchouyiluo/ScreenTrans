@@ -18,6 +18,7 @@ from client.app.translation.client import TranslationApiClient
 from client.app.translation.renderer import TranslationOverlayRenderer
 from client.app.translation.worker import QtTranslationTaskRunner
 from client.app.ui.tray import ClientMainWindow, create_tray_icon
+from shared.local_server_config import save_local_server_config
 
 
 logger = logging.getLogger(__name__)
@@ -86,26 +87,44 @@ def run_app() -> int:
             save_target_language(config.settings_path, target_language)
         except Exception as exc:
             logger.exception("Unable to save target language")
-            window.record_system_message(f"Unable to save target language: {exc}")
+            window.record_system_message(f"保存目标语言失败：{exc}")
             return
 
         label = TARGET_LANGUAGE_OPTIONS.get(target_language, target_language)
-        window.record_system_message(
-            f"Target language saved: {label} ({target_language})."
-        )
+        window.record_system_message(f"目标语言已保存：{label} ({target_language})。")
 
     def refresh_backend_health() -> None:
         try:
             health = translation_client.get_backend_health()
         except Exception as exc:
             window.set_backend_unavailable()
-            window.record_system_message(f"Backend status unavailable: {exc}")
+            window.record_system_message(f"后端状态不可用：{exc}")
             return
 
-        window.set_backend_connected(health.provider)
-        window.record_system_message(f"Backend connected: provider={health.provider}.")
+        window.set_backend_health(health)
+        real_api = "是" if health.real_api else "否"
+        configured = "完整" if health.provider_configured else "不完整"
+        window.record_system_message(
+            "后端已连接："
+            f"provider={health.provider}；真实 API={real_api}；"
+            f"配置={configured}；模型={health.openai_compatible_model or '无'}。"
+        )
+
+    def handle_api_config_save(local_config) -> None:
+        try:
+            save_local_server_config(config.local_server_config_path, local_config)
+        except Exception as exc:
+            logger.exception("Unable to save API configuration")
+            window.record_system_message(f"保存 API 配置失败：{exc}")
+            return
+
+        window.record_system_message(
+            "API 配置已保存。请重启后端，让后端读取新的配置。"
+        )
 
     window.target_language_changed.connect(handle_target_language_changed)
+    window.api_config_save_requested.connect(handle_api_config_save)
+    window.backend_test_requested.connect(refresh_backend_health)
     bridge = HotkeyBridge()
     bridge.action_received.connect(controller.handle_hotkey_action)
 
@@ -114,10 +133,10 @@ def run_app() -> int:
 
     try:
         registry.start()
-        window.record_system_message("Global hotkeys registered: F1, F2, F3.")
+        window.record_system_message("全局热键已注册：F1、F2、F3。")
     except Exception as exc:
         logger.exception("Unable to register global hotkeys")
-        window.record_system_message(f"Global hotkeys unavailable: {exc}")
+        window.record_system_message(f"全局热键不可用：{exc}")
 
     window.hotkey_bridge = bridge
     window.hotkey_registry = registry

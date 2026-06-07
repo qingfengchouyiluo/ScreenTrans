@@ -2,6 +2,12 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from pathlib import Path
+
+from shared.local_server_config import (
+    LocalServerConfig,
+    load_local_server_config,
+)
 
 
 @dataclass(frozen=True)
@@ -16,41 +22,50 @@ class ServerConfig:
     openai_compatible_model: str | None = None
 
 
-def load_config() -> ServerConfig:
+def load_config(local_config_path: Path | None = None) -> ServerConfig:
+    local_config = (
+        load_local_server_config(local_config_path)
+        if local_config_path is not None
+        else LocalServerConfig()
+    )
     return ServerConfig(
         app_name="Screenshot Translator API",
         app_version="0.1.0",
         environment=os.getenv("SCREENSHOT_TRANSLATOR_ENV", "development"),
-        provider=_get_provider_name(),
+        provider=_get_provider_name(local_config),
         max_image_mb=int(os.getenv("SCREENSHOT_TRANSLATOR_MAX_IMAGE_MB", "10")),
         openai_compatible_base_url=_get_optional_env(
             "OPENAI_COMPATIBLE_BASE_URL",
             "CPAMC_BASE_URL",
             "OPENAI_BASE_URL",
+            fallback=local_config.base_url,
         ),
         openai_compatible_api_key=_get_optional_env(
             "OPENAI_COMPATIBLE_API_KEY",
             "CPAMC_API_KEY",
             "OPENAI_API_KEY",
+            fallback=local_config.api_key,
         ),
         openai_compatible_model=_get_optional_env(
             "OPENAI_COMPATIBLE_MODEL",
             "CPAMC_MODEL",
             "OPENAI_MODEL",
+            fallback=local_config.model,
         ),
     )
 
 
-def _get_provider_name() -> str:
+def _get_provider_name(local_config: LocalServerConfig) -> str:
     value = (
         os.getenv("TRANSLATION_PROVIDER")
         or os.getenv("SCREENSHOT_TRANSLATOR_PROVIDER")
+        or local_config.provider
         or "mock"
     )
     return value.strip().lower() or "mock"
 
 
-def _get_optional_env(*names: str) -> str | None:
+def _get_optional_env(*names: str, fallback: str = "") -> str | None:
     value = None
     for name in names:
         value = os.getenv(name)
@@ -58,7 +73,8 @@ def _get_optional_env(*names: str) -> str | None:
             break
 
     if value is None:
-        return None
+        stripped_fallback = fallback.strip()
+        return stripped_fallback or None
 
     stripped = value.strip()
     return stripped or None

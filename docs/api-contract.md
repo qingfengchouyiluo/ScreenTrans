@@ -9,6 +9,25 @@ GET /health
 POST /v1/translate-image
 ```
 
+## GET /health
+
+Response:
+
+```json
+{
+  "status": "ok",
+  "app": "Screenshot Translator API",
+  "version": "0.1.0",
+  "provider": "openai_compatible",
+  "real_api": true,
+  "provider_configured": true,
+  "openai_compatible_base_url": "http://127.0.0.1:8317/v1",
+  "openai_compatible_model": "vision-model"
+}
+```
+
+The health response intentionally does not return API keys.
+
 ## POST /v1/translate-image
 
 Current stage: provider-backed image translation. The backend can use the default deterministic `mock` provider or an `openai_compatible` provider for a local or self-hosted OpenAI-compatible vision model API.
@@ -82,6 +101,8 @@ CPAMC-style aliases are also supported: `TRANSLATION_PROVIDER=cpamc`, `CPAMC_BAS
 Standard OpenAI-compatible environment names are also accepted: `OPENAI_BASE_URL`, `OPENAI_API_KEY`, and `OPENAI_MODEL`.
 
 If `TRANSLATION_PROVIDER` is not set, the backend falls back to `SCREENSHOT_TRANSLATOR_PROVIDER`, then to `mock`.
+
+For normal local use, the desktop client can save the same values to `scripts/server.local.ps1`. This file is ignored by Git and is loaded by `.\scripts\run-server.ps1` before the backend starts.
 
 Unsupported provider names fail at startup with a clear error. Additional OCR or translation API providers should be added under `server/app/providers/` and registered in the provider factory.
 

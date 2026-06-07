@@ -58,7 +58,7 @@ def test_normalize_region_rejects_tiny_selection():
     try:
         normalize_region(10, 10, 10, 12)
     except ValueError as exc:
-        assert "too small" in str(exc)
+        assert "截图选区太小" in str(exc)
     else:
         raise AssertionError("Expected tiny selection to be rejected")
 
@@ -74,4 +74,3 @@ def test_mss_screen_capture_returns_png_bytes_and_dimensions():
     assert screenshot.height == 2
     assert screenshot.region == ScreenRegion(x=4, y=5, width=3, height=2)
     assert screenshot.png_bytes.startswith(b"\x89PNG")
-

@@ -44,9 +44,9 @@ _FUNCTION_KEY_VK_CODES = {
 
 def describe_hotkey_action(action: HotkeyAction) -> str:
     messages = {
-        HotkeyAction.CAPTURE: "F1 detected: capture action queued.",
-        HotkeyAction.PIN: "F2 detected: pin action queued.",
-        HotkeyAction.TRANSLATE: "F3 detected: translate action queued.",
+        HotkeyAction.CAPTURE: "已识别 F1：准备截图。",
+        HotkeyAction.PIN: "已识别 F2：准备贴图。",
+        HotkeyAction.TRANSLATE: "已识别 F3：准备翻译。",
     }
     return messages[action]
 

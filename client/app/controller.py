@@ -70,7 +70,7 @@ class ClientController:
 
     def set_target_language(self, target_language: str) -> None:
         self._target_language = target_language
-        self._log(f"Target language set to {target_language}.")
+        self._log(f"目标语言已切换为 {target_language}。")
 
     def handle_hotkey_action(self, action: HotkeyAction) -> None:
         message = describe_hotkey_action(action)
@@ -86,10 +86,10 @@ class ClientController:
 
     def _start_capture_selection(self) -> None:
         if self._active_selection is not None:
-            self._log("Screenshot selection is already active.")
+            self._log("截图选区已经打开。")
             return
 
-        self._log("Drag to select a screenshot region. Press Esc to cancel.")
+        self._log("请拖动鼠标选择截图区域，按 Esc 取消。")
         session = self._selection_factory()
         self._active_selection = session
         session.start(self._capture_selected_region, self._cancel_capture_selection)
@@ -100,8 +100,8 @@ class ClientController:
         except Exception as exc:
             logger.exception("Screenshot capture failed")
             self._clear_active_selection()
-            self._set_status("Screenshot capture failed.")
-            self._log(f"Screenshot capture failed: {exc}")
+            self._set_status("截图失败。")
+            self._log(f"截图失败：{exc}")
             return
 
         self._state.latest_screenshot = screenshot
@@ -113,13 +113,13 @@ class ClientController:
 
     def _cancel_capture_selection(self) -> None:
         self._clear_active_selection()
-        self._set_status("Screenshot selection cancelled.")
-        self._log("Screenshot selection cancelled.")
+        self._set_status("已取消截图选区。")
+        self._log("已取消截图选区。")
 
     def _pin_latest_screenshot(self) -> None:
         screenshot = self._state.latest_screenshot
         if screenshot is None:
-            message = "No screenshot available to pin. Press F1 first."
+            message = "还没有可贴图的截图，请先按 F1 截图。"
             self._set_status(message)
             self._log(message)
             return
@@ -128,11 +128,11 @@ class ClientController:
             self._pin_manager.pin(screenshot)
         except Exception as exc:
             logger.exception("Pin window creation failed")
-            self._set_status("Pin window creation failed.")
-            self._log(f"Pin window creation failed: {exc}")
+            self._set_status("创建贴图窗口失败。")
+            self._log(f"创建贴图窗口失败：{exc}")
             return
 
-        message = f"Pinned screenshot: {screenshot.width} x {screenshot.height} px."
+        message = f"已贴出截图：{screenshot.width} x {screenshot.height} px。"
         self._set_status(message)
         self._log(message)
 
@@ -141,21 +141,21 @@ class ClientController:
             self._preview_manager.show(screenshot)
         except Exception as exc:
             logger.exception("Screenshot preview failed")
-            self._log(f"Screenshot preview failed: {exc}")
+            self._log(f"截图预览失败：{exc}")
             return
 
-        self._log("Screenshot preview shown. Press F2 to pin or Esc to close preview.")
+        self._log("已显示截图预览。按 F2 贴图，或按 Esc 关闭预览。")
 
     def _translate_latest_screenshot(self) -> None:
         screenshot = self._state.latest_screenshot
         if screenshot is None:
-            message = "No screenshot available to translate. Press F1 first."
+            message = "还没有可翻译的截图，请先按 F1 截图。"
             self._set_status(message)
             self._log(message)
             return
 
         if self._translation_in_progress:
-            message = "Translation is already running."
+            message = "翻译正在进行中。"
             self._set_status(message)
             self._log(message)
             return
@@ -180,8 +180,8 @@ class ClientController:
         except Exception as exc:
             self._translation_in_progress = False
             logger.exception("Translation task failed to start")
-            self._set_status("Translation task failed to start.")
-            self._log(f"Translation task failed to start: {exc}")
+            self._set_status("启动翻译任务失败。")
+            self._log(f"启动翻译任务失败：{exc}")
             return
 
     def _handle_translation_success(
@@ -208,8 +208,8 @@ class ClientController:
         self._log(summary)
         for block in result.blocks:
             self._log(
-                f"Block {block.id}: bbox={block.bbox}, "
-                f"translated_text={block.translated_text}"
+                f"文本块 {block.id}：bbox={block.bbox}，"
+                f"译文={block.translated_text}"
             )
 
         try:
@@ -220,24 +220,24 @@ class ClientController:
             )
         except Exception as exc:
             logger.exception("Translated screenshot rendering failed")
-            self._set_status("Translated screenshot rendering failed.")
-            self._log(f"Translated screenshot rendering failed: {exc}")
+            self._set_status("渲染翻译截图失败。")
+            self._log(f"渲染翻译截图失败：{exc}")
             return
 
         self._state.latest_translated_screenshot = translated_screenshot
         pinned_message = (
-            f"Translated screenshot pinned: "
-            f"{translated_screenshot.width} x {translated_screenshot.height} px."
+            f"已贴出翻译截图："
+            f"{translated_screenshot.width} x {translated_screenshot.height} px。"
         )
         self._set_status(pinned_message)
         self._log(pinned_message)
-        self._log("Translation request completed.")
+        self._log("翻译请求完成。")
 
     def _handle_translation_failure(self, exc: Exception) -> None:
         self._translation_in_progress = False
         logger.error("Translation request failed: %s", exc)
-        self._set_status("Translation request failed.")
-        self._log(f"Translation request failed: {self._format_exception(exc)}")
+        self._set_status("翻译请求失败。")
+        self._log(f"翻译请求失败：{self._format_exception(exc)}")
 
     def _clear_active_selection(self) -> None:
         self._active_selection = None
@@ -250,14 +250,14 @@ class ClientController:
 
     @staticmethod
     def _format_captured_message(screenshot: CapturedScreenshot) -> str:
-        return f"Screenshot captured: {screenshot.width} x {screenshot.height} px."
+        return f"截图完成：{screenshot.width} x {screenshot.height} px。"
 
     @staticmethod
     def _format_translation_summary(result: TranslationResult) -> str:
         return (
-            f"Translation result: {result.request_id}, "
-            f"{result.image_width} x {result.image_height} px, "
-            f"{len(result.blocks)} block(s)."
+            f"翻译结果：{result.request_id}，"
+            f"{result.image_width} x {result.image_height} px，"
+            f"{len(result.blocks)} 个文本块。"
         )
 
     @staticmethod

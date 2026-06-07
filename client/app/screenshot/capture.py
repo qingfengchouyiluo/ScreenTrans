@@ -41,7 +41,7 @@ def normalize_region(
     height = abs(end_y - start_y)
 
     if width < min_size or height < min_size:
-        raise ValueError("Screenshot selection is too small.")
+        raise ValueError("截图选区太小。")
 
     return ScreenRegion(x=x, y=y, width=width, height=height)
 
@@ -76,4 +76,3 @@ class MssScreenCapture:
             height=image.height,
             png_bytes=png.getvalue(),
         )
-
