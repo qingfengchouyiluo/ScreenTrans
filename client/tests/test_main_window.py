@@ -187,6 +187,46 @@ def test_main_window_home_status_cards_update_from_backend_health(tmp_path):
         app.processEvents()
 
 
+def test_main_window_home_quick_actions_are_clear_and_operable(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.1.0",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=Path(tmp_path / "server.local.ps1"),
+        local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
+    )
+    window = ClientMainWindow(config)
+    actions: list[str] = []
+    window.capture_requested.connect(lambda: actions.append("capture"))
+    window.pin_latest_requested.connect(lambda: actions.append("pin"))
+    window.translate_latest_requested.connect(lambda: actions.append("translate"))
+
+    try:
+        assert window.home_current_state_card.objectName() == "FeatureCard"
+        assert "当前状态" in window.home_current_state_title_label.text()
+        assert "检查中" in window.home_current_state_summary_label.text()
+        assert window.home_quick_action_card.objectName() == "FeatureCard"
+        assert window.home_capture_button.text() == "开始截图"
+        assert window.home_pin_button.text() == "固定贴图"
+        assert window.home_translate_button.text() == "立即翻译"
+        assert window.home_settings_button.text() == "配置设置"
+
+        window.home_capture_button.click()
+        window.home_pin_button.click()
+        window.home_translate_button.click()
+        window.home_settings_button.click()
+
+        assert actions == ["capture", "pin", "translate"]
+        assert window.page_stack.currentWidget() is window.settings_page
+    finally:
+        window.close()
+        app.processEvents()
+
+
 def test_main_window_exposes_hotkey_settings_and_emits_save_signal(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
@@ -313,6 +353,47 @@ def test_main_window_shows_recent_translation_history_and_copies_latest_summary(
         app.processEvents()
 
 
+def test_main_window_history_copy_feedback_is_visible(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.1.0",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=Path(tmp_path / "server.local.ps1"),
+        local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
+        translation_history=[
+            TranslationHistoryEntry(
+                created_at="2026-06-08T10:30:00+00:00",
+                target_language="zh-CN",
+                request_id="request_feedback",
+                image_width=300,
+                image_height=180,
+                block_count=4,
+                summary="复制反馈译文摘要",
+            )
+        ],
+    )
+    window = ClientMainWindow(config)
+
+    try:
+        assert "暂无复制操作" in window.history_copy_feedback_label.text()
+
+        window.copy_latest_translation_button.click()
+
+        assert QApplication.clipboard().text() == "复制反馈译文摘要"
+        assert "已复制最近译文摘要" in window.history_copy_feedback_label.text()
+
+        window.history_copy_buttons[0].click()
+
+        assert "request_feedback" in window.history_copy_feedback_label.text()
+    finally:
+        window.close()
+        app.processEvents()
+
+
 def test_main_window_history_page_uses_persisted_summary_records(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
@@ -419,6 +500,54 @@ def test_main_window_pinboard_page_displays_state_and_emits_actions(tmp_path):
         app.processEvents()
 
 
+def test_main_window_pinboard_metrics_make_state_scannable(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.1.0",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=Path(tmp_path / "server.local.ps1"),
+        local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
+    )
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=0, y=0, width=640, height=360),
+        width=640,
+        height=360,
+        png_bytes=b"png",
+    )
+    translated = CapturedScreenshot(
+        region=ScreenRegion(x=0, y=0, width=640, height=360),
+        width=640,
+        height=360,
+        png_bytes=b"translated",
+    )
+    window = ClientMainWindow(config)
+
+    try:
+        assert window.pinboard_metrics_card.objectName() == "FeatureCard"
+        assert window.pinboard_screenshot_metric_label.text() == "暂无截图"
+        assert window.pinboard_translated_metric_label.text() == "暂无译图"
+        assert window.pinboard_pin_count_metric_label.text() == "0"
+
+        window.update_pinboard_status(
+            screenshot=screenshot,
+            translated_screenshot=translated,
+            request_id="req_metric",
+            pin_count=2,
+        )
+
+        assert window.pinboard_screenshot_metric_label.text() == "640 x 360 px"
+        assert window.pinboard_translated_metric_label.text() == "已有译图"
+        assert window.pinboard_request_metric_label.text() == "req_metric"
+        assert window.pinboard_pin_count_metric_label.text() == "2"
+    finally:
+        window.close()
+        app.processEvents()
+
+
 def test_main_window_visual_hierarchy_uses_polished_card_surfaces(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
@@ -440,6 +569,33 @@ def test_main_window_visual_hierarchy_uses_polished_card_surfaces(tmp_path):
         assert window.history_items_layout.spacing() >= 12
         assert window.pinboard_actions_layout.spacing() >= 10
         assert isinstance(window.settings_scroll_area, QScrollArea)
+        assert window.settings_scroll_area.widgetResizable() is True
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_main_window_settings_page_has_clear_section_intro_and_spacing(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.1.0",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=Path(tmp_path / "server.local.ps1"),
+        local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
+    )
+    window = ClientMainWindow(config)
+
+    try:
+        assert window.settings_title_label.text() == "设置"
+        assert "语言、热键、API 和后端状态" in window.settings_description_label.text()
+        assert window.settings_content_layout.spacing() >= 16
+        assert window.translation_group.objectName() == "SectionGroup"
+        assert window.hotkey_group.objectName() == "SectionGroup"
+        assert window.backend_group.objectName() == "SectionGroup"
         assert window.settings_scroll_area.widgetResizable() is True
     finally:
         window.close()

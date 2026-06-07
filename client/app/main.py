@@ -193,6 +193,9 @@ def run_app() -> int:
     window.api_config_save_requested.connect(handle_api_config_save)
     window.backend_test_requested.connect(refresh_backend_health)
     window.readme_open_requested.connect(handle_readme_open)
+    window.capture_requested.connect(
+        lambda: controller.handle_hotkey_action(HotkeyAction.CAPTURE)
+    )
     window.pin_latest_requested.connect(
         lambda: controller.handle_hotkey_action(HotkeyAction.PIN)
     )
