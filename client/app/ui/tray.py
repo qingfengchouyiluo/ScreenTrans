@@ -111,6 +111,7 @@ class ClientMainWindow(QMainWindow):
         settings_layout = QFormLayout()
         settings_layout.addRow("目标语言", self.target_language_combo)
         translation_group = QGroupBox("翻译设置")
+        translation_group.setObjectName("SectionGroup")
         translation_group.setLayout(settings_layout)
 
         self.api_provider_combo = QComboBox()
@@ -176,6 +177,7 @@ class ClientMainWindow(QMainWindow):
         self.api_layout.addRow("模型名称", self.api_model_edit)
         self.api_layout.addRow("", api_buttons_layout)
         self.api_group = QGroupBox("API 配置")
+        self.api_group.setObjectName("SectionGroup")
         self.api_group.setMinimumHeight(250)
         self.api_group.setLayout(self.api_layout)
 
@@ -194,6 +196,7 @@ class ClientMainWindow(QMainWindow):
         help_layout.addWidget(self.first_use_help_label)
         help_layout.addLayout(help_buttons_layout)
         help_group = QGroupBox("首次使用提示")
+        help_group.setObjectName("SectionGroup")
         help_group.setLayout(help_layout)
 
         backend_status_layout = QFormLayout()
@@ -343,6 +346,7 @@ class ClientMainWindow(QMainWindow):
         self.history_repin_buttons = []
         self.history_copy_buttons = []
         self.history_empty_label.setVisible(not entries)
+        self._update_home_recent_summary(entries)
 
         for entry in entries:
             row = self._build_history_row(entry)
@@ -396,7 +400,7 @@ class ClientMainWindow(QMainWindow):
         self.api_config_save_requested.emit(self.current_api_config())
 
     def _copy_config_path_clicked(self) -> None:
-        QApplication.clipboard().setText(str(self.config.local_server_config_path))
+        self._set_clipboard_text(str(self.config.local_server_config_path))
         self.record_system_message(
             f"配置路径已复制：{self.config.local_server_config_path}"
         )
@@ -458,6 +462,7 @@ class ClientMainWindow(QMainWindow):
         home_layout.addWidget(self.home_shortcut_label)
         home_layout.addWidget(self.setup_status_label)
         home_layout.addLayout(status_cards)
+        home_layout.addWidget(self._build_home_recent_card())
         home_layout.addWidget(self.status_label)
         home_layout.addWidget(self.event_log, 1)
 
@@ -484,6 +489,35 @@ class ClientMainWindow(QMainWindow):
         card.setLayout(layout)
         return card
 
+    def _build_home_recent_card(self) -> QWidget:
+        title_label = QLabel("最近翻译")
+        title_label.setObjectName("CardTitle")
+        self.home_recent_summary_label = QLabel("还没有翻译结果。按 F1 截图，再按 F3 翻译。")
+        self.home_recent_summary_label.setObjectName("RecentSummary")
+        self.home_recent_summary_label.setWordWrap(True)
+        self.home_recent_open_history_button = QPushButton("查看历史记录")
+        self.home_recent_open_history_button.clicked.connect(
+            lambda _checked=False: self._switch_page("历史记录")
+        )
+
+        action_layout = QHBoxLayout()
+        action_layout.setContentsMargins(0, 0, 0, 0)
+        action_layout.addWidget(self.home_recent_open_history_button)
+        action_layout.addStretch()
+
+        layout = QVBoxLayout()
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(8)
+        layout.addWidget(title_label)
+        layout.addWidget(self.home_recent_summary_label)
+        layout.addLayout(action_layout)
+
+        self.home_recent_card = QWidget()
+        self.home_recent_card.setObjectName("FeatureCard")
+        self.home_recent_card.setMinimumHeight(118)
+        self.home_recent_card.setLayout(layout)
+        return self.home_recent_card
+
     def _build_settings_page(
         self,
         translation_group: QGroupBox,
@@ -493,6 +527,7 @@ class ClientMainWindow(QMainWindow):
         close_button: QPushButton,
     ) -> QWidget:
         backend_group = QGroupBox("后端状态")
+        backend_group.setObjectName("SectionGroup")
         backend_group.setLayout(backend_status_layout)
 
         layout = QVBoxLayout()
@@ -539,7 +574,7 @@ class ClientMainWindow(QMainWindow):
         self.history_items_container = QWidget()
         self.history_items_layout = QVBoxLayout()
         self.history_items_layout.setContentsMargins(0, 0, 0, 0)
-        self.history_items_layout.setSpacing(10)
+        self.history_items_layout.setSpacing(12)
         self.history_items_container.setLayout(self.history_items_layout)
 
         scroll_area = QScrollArea()
@@ -590,7 +625,7 @@ class ClientMainWindow(QMainWindow):
         layout.addLayout(buttons)
 
         row = QWidget()
-        row.setObjectName("StatusCard")
+        row.setObjectName("FeatureCard")
         row.setLayout(layout)
         return row
 
@@ -611,8 +646,9 @@ class ClientMainWindow(QMainWindow):
         status_layout.addRow("最近请求", self.pinboard_request_id_value_label)
         status_layout.addRow("贴图窗口", self.pinboard_pin_count_value_label)
 
-        status_group = QGroupBox("当前状态")
-        status_group.setLayout(status_layout)
+        self.pinboard_status_group = QGroupBox("当前状态")
+        self.pinboard_status_group.setObjectName("SectionGroup")
+        self.pinboard_status_group.setLayout(status_layout)
 
         self.pinboard_repin_button = QPushButton("重新贴图")
         self.pinboard_repin_button.clicked.connect(self.pin_latest_requested.emit)
@@ -621,19 +657,20 @@ class ClientMainWindow(QMainWindow):
         self.pinboard_close_all_button = QPushButton("关闭所有贴图")
         self.pinboard_close_all_button.clicked.connect(self.close_all_pins_requested.emit)
 
-        actions_layout = QHBoxLayout()
-        actions_layout.addWidget(self.pinboard_repin_button)
-        actions_layout.addWidget(self.pinboard_translate_button)
-        actions_layout.addWidget(self.pinboard_close_all_button)
-        actions_layout.addStretch()
+        self.pinboard_actions_layout = QHBoxLayout()
+        self.pinboard_actions_layout.setSpacing(10)
+        self.pinboard_actions_layout.addWidget(self.pinboard_repin_button)
+        self.pinboard_actions_layout.addWidget(self.pinboard_translate_button)
+        self.pinboard_actions_layout.addWidget(self.pinboard_close_all_button)
+        self.pinboard_actions_layout.addStretch()
 
         layout = QVBoxLayout()
         layout.setContentsMargins(26, 24, 26, 24)
         layout.setSpacing(14)
         layout.addWidget(title_label)
         layout.addWidget(description_label)
-        layout.addWidget(status_group)
-        layout.addLayout(actions_layout)
+        layout.addWidget(self.pinboard_status_group)
+        layout.addLayout(self.pinboard_actions_layout)
         layout.addStretch()
 
         page = QWidget()
@@ -677,11 +714,38 @@ class ClientMainWindow(QMainWindow):
             f"{getattr(entry, 'block_count', 0)} 个文本块"
         )
 
+    def _update_home_recent_summary(self, entries: list[object]) -> None:
+        if not entries:
+            self.home_recent_summary_label.setText(
+                "还没有翻译结果。按 F1 截图，再按 F3 翻译。"
+            )
+            return
+
+        latest = entries[0]
+        translated_text = str(getattr(latest, "translated_text", "")).strip()
+        preview = ""
+        if translated_text:
+            single_line_text = " ".join(translated_text.split())
+            preview = f"\n译文摘要：{single_line_text[:80]}"
+
+        self.home_recent_summary_label.setText(
+            f"{self._format_history_entry(latest)}{preview}"
+        )
+
     def _copy_history_text(self, entry: object) -> None:
         translated_text = str(getattr(entry, "translated_text", ""))
-        QApplication.clipboard().setText(translated_text)
+        self._set_clipboard_text(translated_text)
         request_id = getattr(entry, "request_id", "无")
         self.record_system_message(f"已复制译文：{request_id}")
+
+    def _set_clipboard_text(self, text: str) -> None:
+        clipboard = QApplication.clipboard()
+        for _attempt in range(3):
+            clipboard.clear()
+            clipboard.setText(text)
+            QApplication.processEvents()
+            if clipboard.text() == text:
+                return
 
     def _clear_layout(self, layout: QVBoxLayout) -> None:
         while layout.count():
@@ -771,7 +835,7 @@ class ClientMainWindow(QMainWindow):
             QWidget#SettingsContent {
                 background: #FFFFFF;
             }
-            QScrollArea#SettingsScroll {
+            QScrollArea#SettingsScroll, QScrollArea#HistoryScroll {
                 border: 0;
                 background: #FFFFFF;
             }
@@ -785,49 +849,70 @@ class ClientMainWindow(QMainWindow):
                 font-size: 14px;
             }
             QWidget#StatusCard {
-                background: #F9FAFB;
-                border: 1px solid #EEF0F3;
+                background: #FAFBFC;
+                border: 1px solid #E9EDF2;
                 border-radius: 8px;
                 min-height: 76px;
+            }
+            QWidget#FeatureCard {
+                background: #FFFFFF;
+                border: 1px solid #E7EBF0;
+                border-radius: 8px;
             }
             QLabel#CardTitle {
                 color: #6B7280;
                 font-size: 12px;
+                font-weight: 600;
             }
             QLabel#CardValue {
                 color: #111827;
                 font-size: 15px;
                 font-weight: 600;
             }
-            QGroupBox {
-                border: 1px solid #E5E7EB;
+            QLabel#RecentSummary, QLabel#HistorySummary {
+                color: #1F2937;
+                font-size: 13px;
+                line-height: 150%;
+            }
+            QGroupBox, QGroupBox#SectionGroup {
+                border: 1px solid #E7EBF0;
                 border-radius: 8px;
                 margin-top: 14px;
-                padding: 18px 14px 14px 14px;
+                padding: 18px 16px 16px 16px;
+                background: #FFFFFF;
                 color: #111827;
                 font-weight: 600;
             }
             QGroupBox::title {
                 subcontrol-origin: margin;
                 left: 10px;
-                padding: 0 4px;
+                padding: 0 5px;
+                color: #374151;
             }
             QPushButton {
-                border: 1px solid #D1D5DB;
+                border: 1px solid #D5DAE1;
                 border-radius: 8px;
                 min-height: 32px;
-                padding: 0 12px;
+                padding: 0 13px;
                 background: #FFFFFF;
+                color: #111827;
             }
             QPushButton:hover {
                 background: #F3F4F6;
+                border-color: #C6CDD7;
+            }
+            QPushButton:disabled {
+                color: #9CA3AF;
+                background: #F9FAFB;
             }
             QLineEdit, QComboBox, QTextEdit {
-                border: 1px solid #D1D5DB;
+                border: 1px solid #D5DAE1;
                 border-radius: 8px;
                 min-height: 30px;
                 padding: 4px 8px;
                 background: #FFFFFF;
+                color: #111827;
+                selection-background-color: #DCEBFF;
             }
             """
         )

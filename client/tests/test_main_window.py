@@ -139,6 +139,64 @@ def test_main_window_home_status_cards_update_from_backend_health(tmp_path):
         app.processEvents()
 
 
+def test_main_window_home_recent_translation_summary_updates_from_history(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.1.0",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=Path(tmp_path / "server.local.ps1"),
+        local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
+    )
+    original = CapturedScreenshot(
+        region=ScreenRegion(x=0, y=0, width=260, height=140),
+        width=260,
+        height=140,
+        png_bytes=b"original",
+    )
+    translated = CapturedScreenshot(
+        region=ScreenRegion(x=0, y=0, width=260, height=140),
+        width=260,
+        height=140,
+        png_bytes=b"translated",
+    )
+    entry = SimpleNamespace(
+        timestamp=datetime(2026, 6, 8, 9, 15),
+        target_language="zh-CN",
+        provider="openai_compatible",
+        request_id="req_home_123",
+        screenshot_width=260,
+        screenshot_height=140,
+        block_count=3,
+        translated_text="首页摘要译文",
+        original_screenshot=original,
+        translated_screenshot=translated,
+    )
+    window = ClientMainWindow(config)
+
+    try:
+        assert "还没有翻译结果" in window.home_recent_summary_label.text()
+        assert window.home_recent_card.objectName() == "FeatureCard"
+        assert window.home_recent_card.minimumHeight() >= 118
+
+        window.set_translation_history([entry])
+
+        summary = window.home_recent_summary_label.text()
+        assert "req_home_123" in summary
+        assert "openai_compatible" in summary
+        assert "260 x 140" in summary
+        assert "3 个文本块" in summary
+
+        window.home_recent_open_history_button.click()
+        assert window.page_stack.currentWidget() is window.history_page
+    finally:
+        window.close()
+        app.processEvents()
+
+
 def test_main_window_keeps_settings_status_labels_after_home_cards(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
@@ -278,6 +336,31 @@ def test_main_window_pinboard_page_displays_state_and_emits_actions(tmp_path):
         window.pinboard_close_all_button.click()
 
         assert actions == ["pin", "translate", "close_all"]
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_main_window_visual_hierarchy_uses_polished_card_surfaces(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.1.0",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=Path(tmp_path / "server.local.ps1"),
+        local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
+    )
+    window = ClientMainWindow(config)
+
+    try:
+        assert window.home_recent_card.objectName() == "FeatureCard"
+        assert window.pinboard_status_group.objectName() == "SectionGroup"
+        assert window.api_group.objectName() == "SectionGroup"
+        assert window.history_items_layout.spacing() >= 12
+        assert window.pinboard_actions_layout.spacing() >= 10
     finally:
         window.close()
         app.processEvents()
