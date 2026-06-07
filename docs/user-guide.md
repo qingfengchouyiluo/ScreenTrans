@@ -5,8 +5,8 @@ This file will become the end-user guide as the MVP features are implemented.
 Current stage:
 
 - The desktop client can start and show a basic window.
-- The desktop client listens for `F1`, `F2`, and `F3`.
-- `F1` opens manual screenshot selection.
+- The desktop client intercepts `F1`, `F2`, and `F3` on Windows when possible.
+- `F1` opens manual screenshot selection and shows a preview after capture.
 - `F2` pins the latest screenshot as a frameless always-on-top window.
 - `F3` uploads the latest screenshot to the mock backend translation endpoint in a background task, shows `正在翻译...`, renders translated text over the screenshot, and pins the translated image.
 - Triggered actions are shown in the client window status area and event log.
@@ -23,7 +23,9 @@ Current stage:
 6. Confirm the window shows `F2 detected: pin action queued.`
 7. Press `F3`.
 8. Confirm the window shows `F3 detected: translate action queued.`
-9. Quit the app from the tray menu to release the hotkeys.
+9. With Chrome focused, press `F1`.
+10. Confirm Chrome does not open its help page.
+11. Quit the app from the tray menu to release the hotkeys.
 
 ## Manual Screenshot Check
 
@@ -32,10 +34,13 @@ Current stage:
 3. Drag a rectangle on the fullscreen translucent overlay.
 4. Release the mouse.
 5. Confirm the client event log shows a message like `Screenshot captured: 640 x 360 px.`
-6. Press `F1` again.
-7. Press `Esc` while the selection overlay is visible.
-8. Confirm the client event log shows `Screenshot selection cancelled.`
-9. Quit the app from the tray menu to release the hotkeys.
+6. Confirm a temporary screenshot preview appears at the captured screen position.
+7. Press `Esc` while the preview window is focused, or right-click it.
+8. Confirm the preview closes.
+9. Press `F1` again.
+10. Press `Esc` while the selection overlay is visible.
+11. Confirm the client event log shows `Screenshot selection cancelled.`
+12. Quit the app from the tray menu to release the hotkeys.
 
 ## Manual Pin Check
 
@@ -44,10 +49,11 @@ Current stage:
 3. Confirm the client event log shows `No screenshot available to pin. Press F1 first.`
 4. Press `F1`.
 5. Drag a rectangle and release the mouse.
-6. Press `F2`.
-7. Confirm a frameless pinned screenshot window appears on top of other windows.
-8. Drag the pinned screenshot with the left mouse button.
-9. Right-click the pinned screenshot, or focus it and press `Esc`, to close it.
+6. Confirm the temporary preview appears.
+7. Press `F2`.
+8. Confirm a frameless pinned screenshot window appears on top of other windows.
+9. Drag the pinned screenshot with the left mouse button.
+10. Right-click the pinned screenshot, or focus it and press `Esc`, to close it.
 
 ## Manual Mock Translation API Check
 

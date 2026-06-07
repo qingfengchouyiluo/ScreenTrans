@@ -8,6 +8,7 @@ from client.app.config import load_config
 from client.app.controller import ClientController
 from client.app.hotkeys import HotkeyRegistry
 from client.app.pinboard.pin_manager import PinManager
+from client.app.pinboard.preview_manager import PreviewManager
 from client.app.screenshot.capture import MssScreenCapture
 from client.app.screenshot.selector import QtManualSelectionSession
 from client.app.state import ClientState
@@ -65,6 +66,7 @@ def run_app() -> int:
         selection_factory=QtManualSelectionSession,
         screen_capture=MssScreenCapture(),
         pin_manager=PinManager(),
+        preview_manager=PreviewManager(),
         translation_client=TranslationApiClient(config.backend_url),
         translation_renderer=TranslationOverlayRenderer(),
         translation_task_runner=QtTranslationTaskRunner(),

@@ -8,7 +8,12 @@ from client.app.screenshot.capture import CapturedScreenshot
 
 
 class PinWindow(QWidget):
-    def __init__(self, screenshot: CapturedScreenshot) -> None:
+    def __init__(
+        self,
+        screenshot: CapturedScreenshot,
+        title: str = "Pinned Screenshot",
+        tooltip: str = "Drag to move. Right-click or press Esc to close.",
+    ) -> None:
         super().__init__()
         self.screenshot = screenshot
         self._drag_start: QPoint | None = None
@@ -17,14 +22,14 @@ class PinWindow(QWidget):
         if not pixmap.loadFromData(screenshot.png_bytes, "PNG"):
             raise ValueError("Unable to load pinned screenshot image.")
 
-        self.setWindowTitle("Pinned Screenshot")
+        self.setWindowTitle(title)
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
             | Qt.WindowType.Tool
         )
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        self.setToolTip("Drag to move. Right-click or press Esc to close.")
+        self.setToolTip(tooltip)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setFixedSize(pixmap.size())
         self.move(screenshot.region.x, screenshot.region.y)

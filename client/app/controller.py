@@ -27,6 +27,10 @@ class ScreenshotPinManager(Protocol):
     def pin(self, screenshot: CapturedScreenshot) -> object: ...
 
 
+class ScreenshotPreviewManager(Protocol):
+    def show(self, screenshot: CapturedScreenshot) -> object: ...
+
+
 class ClientController:
     def __init__(
         self,
@@ -36,6 +40,7 @@ class ClientController:
         selection_factory: Callable[[], ManualSelectionSession],
         screen_capture: ScreenCapture,
         pin_manager: ScreenshotPinManager,
+        preview_manager: ScreenshotPreviewManager,
         translation_client: ScreenshotTranslationClient,
         translation_renderer: TranslationRenderer,
         translation_task_runner: TranslationTaskRunner,
@@ -48,6 +53,7 @@ class ClientController:
         self._selection_factory = selection_factory
         self._screen_capture = screen_capture
         self._pin_manager = pin_manager
+        self._preview_manager = preview_manager
         self._translation_client = translation_client
         self._translation_renderer = translation_renderer
         self._translation_task_runner = translation_task_runner
@@ -93,6 +99,7 @@ class ClientController:
         message = self._format_captured_message(screenshot)
         self._set_status(message)
         self._log(message)
+        self._show_capture_preview(screenshot)
 
     def _cancel_capture_selection(self) -> None:
         self._clear_active_selection()
@@ -118,6 +125,16 @@ class ClientController:
         message = f"Pinned screenshot: {screenshot.width} x {screenshot.height} px."
         self._set_status(message)
         self._log(message)
+
+    def _show_capture_preview(self, screenshot: CapturedScreenshot) -> None:
+        try:
+            self._preview_manager.show(screenshot)
+        except Exception as exc:
+            logger.exception("Screenshot preview failed")
+            self._log(f"Screenshot preview failed: {exc}")
+            return
+
+        self._log("Screenshot preview shown. Press F2 to pin or Esc to close preview.")
 
     def _translate_latest_screenshot(self) -> None:
         screenshot = self._state.latest_screenshot

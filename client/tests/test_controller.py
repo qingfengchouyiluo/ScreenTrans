@@ -43,6 +43,14 @@ class FakePinManager:
         self.pinned_screenshots.append(screenshot)
 
 
+class FakePreviewManager:
+    def __init__(self) -> None:
+        self.previewed_screenshots: list[CapturedScreenshot] = []
+
+    def show(self, screenshot: CapturedScreenshot) -> None:
+        self.previewed_screenshots.append(screenshot)
+
+
 class FakeTranslationRenderer:
     def __init__(self) -> None:
         self.calls: list[tuple[CapturedScreenshot, TranslationResult]] = []
@@ -138,6 +146,7 @@ def create_controller(
     session: FakeSelectionSession | None = None,
     capture: FakeCapture | None = None,
     pin_manager: FakePinManager | None = None,
+    preview_manager: FakePreviewManager | None = None,
     translation_client: FakeTranslationClient | None = None,
     translation_renderer: FakeTranslationRenderer | None = None,
     translation_task_runner: QueuedTranslationTaskRunner
@@ -153,6 +162,7 @@ def create_controller(
         selection_factory=lambda: session or FakeSelectionSession(),
         screen_capture=capture or FakeCapture(),
         pin_manager=pin_manager or FakePinManager(),
+        preview_manager=preview_manager or FakePreviewManager(),
         translation_client=translation_client or FakeTranslationClient(),
         translation_renderer=translation_renderer or FakeTranslationRenderer(),
         translation_task_runner=translation_task_runner
@@ -168,12 +178,14 @@ def test_capture_hotkey_starts_selection_and_stores_screenshot():
     statuses: list[str] = []
     session = FakeSelectionSession()
     capture = FakeCapture()
+    preview_manager = FakePreviewManager()
     controller = create_controller(
         state=state,
         messages=messages,
         statuses=statuses,
         session=session,
         capture=capture,
+        preview_manager=preview_manager,
     )
 
     controller.handle_hotkey_action(HotkeyAction.CAPTURE)
@@ -184,8 +196,12 @@ def test_capture_hotkey_starts_selection_and_stores_screenshot():
     assert state.latest_screenshot is not None
     assert state.latest_screenshot.width == 300
     assert state.latest_screenshot.height == 120
+    assert preview_manager.previewed_screenshots == [state.latest_screenshot]
     assert statuses[-1] == "Screenshot captured: 300 x 120 px."
-    assert messages[-1] == "Screenshot captured: 300 x 120 px."
+    assert messages[-2:] == [
+        "Screenshot captured: 300 x 120 px.",
+        "Screenshot preview shown. Press F2 to pin or Esc to close preview.",
+    ]
 
 
 def test_capture_cancel_logs_without_screenshot():
