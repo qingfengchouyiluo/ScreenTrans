@@ -5,6 +5,7 @@ import argparse
 from fastapi import FastAPI
 
 from server.app.api.health import router as health_router
+from server.app.api.translate import router as translate_router
 from server.app.config import ServerConfig, load_config
 
 
@@ -13,6 +14,7 @@ def create_app(config: ServerConfig | None = None) -> FastAPI:
     app = FastAPI(title=resolved_config.app_name, version=resolved_config.app_version)
     app.state.config = resolved_config
     app.include_router(health_router)
+    app.include_router(translate_router)
     return app
 
 
@@ -56,4 +58,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

@@ -1,0 +1,90 @@
+from __future__ import annotations
+
+from base64 import b64decode
+from io import BytesIO
+
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from server.app.main import create_app
+
+
+def make_png(width: int = 120, height: int = 80) -> bytes:
+    image = Image.new("RGB", (width, height), color=(255, 255, 255))
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def test_translate_image_returns_mock_blocks_with_image_dimensions():
+    client = TestClient(create_app())
+
+    response = client.post(
+        "/v1/translate-image",
+        files={"image": ("screen.png", make_png(120, 80), "image/png")},
+        data={
+            "target_language": "zh-CN",
+            "source_language": "auto",
+            "render_mode": "overlay",
+            "client_version": "0.1.0",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["request_id"].startswith("mock_")
+    assert payload["source_language"] == "auto"
+    assert payload["target_language"] == "zh-CN"
+    assert payload["image_width"] == 120
+    assert payload["image_height"] == 80
+    assert payload["blocks"] == [
+        {
+            "id": "mock-block-1",
+            "bbox": [12, 16, 96, 24],
+            "source_text": "Mock source text",
+            "translated_text": "模拟翻译文本",
+            "confidence": 0.99,
+        }
+    ]
+
+
+def test_translate_image_rejects_invalid_image_upload():
+    client = TestClient(create_app())
+
+    response = client.post(
+        "/v1/translate-image",
+        files={"image": ("bad.txt", b"not an image", "text/plain")},
+        data={"target_language": "en"},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Invalid or unsupported image."
+
+
+def test_translate_image_rejects_corrupt_png_upload():
+    client = TestClient(create_app(), raise_server_exceptions=False)
+    corrupt_png = b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/"
+        "x8AAwMCAO+/p9sAAAAASUVORK5CYII="
+    )
+
+    response = client.post(
+        "/v1/translate-image",
+        files={"image": ("corrupt.png", corrupt_png, "image/png")},
+        data={"target_language": "en"},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Invalid or unsupported image."
+
+
+def test_translate_image_requires_target_language():
+    client = TestClient(create_app())
+
+    response = client.post(
+        "/v1/translate-image",
+        files={"image": ("screen.png", make_png(), "image/png")},
+        data={},
+    )
+
+    assert response.status_code == 422

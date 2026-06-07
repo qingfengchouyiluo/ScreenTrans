@@ -48,3 +48,14 @@ Current stage:
 7. Confirm a frameless pinned screenshot window appears on top of other windows.
 8. Drag the pinned screenshot with the left mouse button.
 9. Right-click the pinned screenshot, or focus it and press `Esc`, to close it.
+
+## Manual Mock Translation API Check
+
+1. Start the backend with `.\scripts\run-server.ps1`.
+2. Open `http://127.0.0.1:8000/docs` in a browser.
+3. Open `POST /v1/translate-image`.
+4. Click `Try it out`.
+5. Upload any PNG screenshot file.
+6. Set `target_language` to `zh-CN`.
+7. Click `Execute`.
+8. Confirm the response contains `request_id`, `image_width`, `image_height`, and one mock block with `translated_text`.
