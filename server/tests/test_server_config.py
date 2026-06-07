@@ -28,3 +28,58 @@ def test_load_config_falls_back_to_legacy_provider_env(monkeypatch):
     config = load_config()
 
     assert config.provider == "mock"
+
+
+def test_load_config_reads_openai_compatible_provider_env(monkeypatch):
+    monkeypatch.setenv("TRANSLATION_PROVIDER", "openai_compatible")
+    monkeypatch.setenv(
+        "OPENAI_COMPATIBLE_BASE_URL",
+        "http://127.0.0.1:8317/v1",
+    )
+    monkeypatch.setenv("OPENAI_COMPATIBLE_API_KEY", "local-reverse-key")
+    monkeypatch.setenv("OPENAI_COMPATIBLE_MODEL", "local-vision-model")
+
+    config = load_config()
+
+    assert config.provider == "openai_compatible"
+    assert config.openai_compatible_base_url == "http://127.0.0.1:8317/v1"
+    assert config.openai_compatible_api_key == "local-reverse-key"
+    assert config.openai_compatible_model == "local-vision-model"
+
+
+def test_load_config_reads_cpamc_alias_env(monkeypatch):
+    monkeypatch.setenv("TRANSLATION_PROVIDER", "openai_compatible")
+    monkeypatch.delenv("OPENAI_COMPATIBLE_BASE_URL", raising=False)
+    monkeypatch.delenv("OPENAI_COMPATIBLE_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_COMPATIBLE_MODEL", raising=False)
+    monkeypatch.delenv("OPENAI_BASE_URL", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_MODEL", raising=False)
+    monkeypatch.setenv("CPAMC_BASE_URL", "http://127.0.0.1:8317/v1")
+    monkeypatch.setenv("CPAMC_API_KEY", "cpamc-key")
+    monkeypatch.setenv("CPAMC_MODEL", "cpamc-vision-model")
+
+    config = load_config()
+
+    assert config.openai_compatible_base_url == "http://127.0.0.1:8317/v1"
+    assert config.openai_compatible_api_key == "cpamc-key"
+    assert config.openai_compatible_model == "cpamc-vision-model"
+
+
+def test_load_config_reads_standard_openai_alias_env(monkeypatch):
+    monkeypatch.setenv("TRANSLATION_PROVIDER", "openai_compatible")
+    monkeypatch.delenv("OPENAI_COMPATIBLE_BASE_URL", raising=False)
+    monkeypatch.delenv("OPENAI_COMPATIBLE_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_COMPATIBLE_MODEL", raising=False)
+    monkeypatch.delenv("CPAMC_BASE_URL", raising=False)
+    monkeypatch.delenv("CPAMC_API_KEY", raising=False)
+    monkeypatch.delenv("CPAMC_MODEL", raising=False)
+    monkeypatch.setenv("OPENAI_BASE_URL", "http://127.0.0.1:8317/v1")
+    monkeypatch.setenv("OPENAI_API_KEY", "openai-compatible-key")
+    monkeypatch.setenv("OPENAI_MODEL", "openai-compatible-vision-model")
+
+    config = load_config()
+
+    assert config.openai_compatible_base_url == "http://127.0.0.1:8317/v1"
+    assert config.openai_compatible_api_key == "openai-compatible-key"
+    assert config.openai_compatible_model == "openai-compatible-vision-model"

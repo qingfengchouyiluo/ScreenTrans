@@ -1,0 +1,159 @@
+from __future__ import annotations
+
+import json
+
+from server.app.providers.openai_compatible_provider import (
+    OpenAICompatibleProviderConfig,
+    OpenAICompatibleTranslationProvider,
+)
+from server.app.services.image_validation import UploadedImage
+
+
+class FakeMessage:
+    def __init__(self, content: str) -> None:
+        self.content = content
+
+
+class FakeChoice:
+    def __init__(self, content: str) -> None:
+        self.message = FakeMessage(content)
+
+
+class FakeResponse:
+    def __init__(self, content: str) -> None:
+        self.choices = [FakeChoice(content)]
+
+
+class FakeCompletions:
+    def __init__(self, response_content: str) -> None:
+        self.response_content = response_content
+        self.calls: list[dict] = []
+
+    def create(self, **kwargs):
+        self.calls.append(kwargs)
+        return FakeResponse(self.response_content)
+
+
+class FakeChat:
+    def __init__(self, response_content: str) -> None:
+        self.completions = FakeCompletions(response_content)
+
+
+class FakeOpenAIClient:
+    def __init__(self, response_content: str) -> None:
+        self.chat = FakeChat(response_content)
+
+
+def make_uploaded_image() -> UploadedImage:
+    return UploadedImage(
+        filename="screen.png",
+        content_type="image/png",
+        content=b"fake-png",
+        width=120,
+        height=80,
+    )
+
+
+def make_provider(response_content: str) -> tuple[
+    OpenAICompatibleTranslationProvider,
+    FakeOpenAIClient,
+]:
+    client = FakeOpenAIClient(response_content)
+    provider = OpenAICompatibleTranslationProvider(
+        config=OpenAICompatibleProviderConfig(
+            base_url="http://127.0.0.1:8317/v1",
+            api_key="local-reverse-key",
+            model="local-vision-model",
+        ),
+        openai_client=client,
+    )
+    return provider, client
+
+
+def test_openai_compatible_provider_sends_image_and_parses_json_blocks():
+    provider, client = make_provider(
+        json.dumps(
+            {
+                "blocks": [
+                    {
+                        "bbox": [10, 20, 40, 12],
+                        "source_text": "Hello",
+                        "translated_text": "你好",
+                        "confidence": 0.9,
+                    },
+                    {
+                        "bbox": [5, 50, 55, 16],
+                        "source_text": "World",
+                        "translated_text": "世界",
+                    },
+                ]
+            }
+        )
+    )
+
+    result = provider.translate_image(
+        image=make_uploaded_image(),
+        target_language="zh-CN",
+        source_language="auto",
+    )
+
+    call = client.chat.completions.calls[0]
+    assert call["model"] == "local-vision-model"
+    assert call["temperature"] == 0
+    assert call["response_format"] == {"type": "json_object"}
+    assert call["messages"][0]["role"] == "user"
+    content = call["messages"][0]["content"]
+    assert content[0]["type"] == "text"
+    assert "target language: zh-CN" in content[0]["text"]
+    assert "source language: auto" in content[0]["text"]
+    assert "image_width=120" in content[0]["text"]
+    assert "image_height=80" in content[0]["text"]
+    assert content[1] == {
+        "type": "image_url",
+        "image_url": {"url": "data:image/png;base64,ZmFrZS1wbmc="},
+    }
+
+    assert result.request_id.startswith("openai_compatible_")
+    assert result.source_language == "auto"
+    assert result.target_language == "zh-CN"
+    assert result.image_width == 120
+    assert result.image_height == 80
+    assert [block.bbox for block in result.blocks] == [
+        [10, 20, 40, 12],
+        [5, 50, 55, 16],
+    ]
+    assert [block.source_text for block in result.blocks] == ["Hello", "World"]
+    assert [block.translated_text for block in result.blocks] == ["你好", "世界"]
+    assert result.blocks[0].confidence == 0.9
+    assert result.blocks[1].confidence == 1.0
+
+
+def test_openai_compatible_provider_accepts_json_inside_markdown_fence():
+    provider, _client = make_provider(
+        """```json
+{"blocks": [{"bbox": [1, 2, 3, 4], "source_text": "A", "translated_text": "甲"}]}
+```"""
+    )
+
+    result = provider.translate_image(
+        image=make_uploaded_image(),
+        target_language="zh-CN",
+        source_language="auto",
+    )
+
+    assert result.blocks[0].translated_text == "甲"
+
+
+def test_openai_compatible_provider_raises_clear_error_for_bad_json():
+    provider, _client = make_provider("not json")
+
+    try:
+        provider.translate_image(
+            image=make_uploaded_image(),
+            target_language="zh-CN",
+            source_language="auto",
+        )
+    except RuntimeError as exc:
+        assert "OpenAI-compatible translation response was not valid JSON" in str(exc)
+    else:
+        raise AssertionError("Expected JSON parsing error")

@@ -66,7 +66,34 @@ $env:TRANSLATION_PROVIDER = "mock"
 .\scripts\run-server.ps1
 ```
 
-The only supported provider in the current MVP is `mock`. Future real OCR or translation providers should be added on the server side so users never need to enter API keys in the desktop client.
+Supported backend providers:
+
+- `mock`: deterministic mock OCR and translation blocks.
+- `openai_compatible`: a local or self-hosted OpenAI-compatible vision model API.
+
+OpenAI-compatible provider configuration:
+
+```powershell
+$env:TRANSLATION_PROVIDER = "openai_compatible"
+$env:OPENAI_COMPATIBLE_BASE_URL = "http://127.0.0.1:8317/v1"
+$env:OPENAI_COMPATIBLE_API_KEY = "<your local reverse proxy key>"
+$env:OPENAI_COMPATIBLE_MODEL = "<your vision model name>"
+.\scripts\run-server.ps1
+```
+
+CPAMC-style aliases are also supported:
+
+```powershell
+$env:TRANSLATION_PROVIDER = "cpamc"
+$env:CPAMC_BASE_URL = "http://127.0.0.1:8317/v1"
+$env:CPAMC_API_KEY = "<your local reverse proxy key>"
+$env:CPAMC_MODEL = "<your vision model name>"
+.\scripts\run-server.ps1
+```
+
+Standard OpenAI-compatible environment names are also accepted: `OPENAI_BASE_URL`, `OPENAI_API_KEY`, and `OPENAI_MODEL`.
+
+Provider API keys stay on the server side so users never need to enter API keys in the desktop client. The OpenAI-compatible provider requires a custom Base URL and does not default to the official OpenAI API.
 
 ## Test
 
@@ -76,8 +103,8 @@ python -m pytest client\tests server\tests
 
 ## Current MVP Status
 
-- Stage 1 skeleton is present.
-- Screenshot capture is not implemented yet.
-- Pin-to-screen is not implemented yet.
-- Translation is not implemented yet.
+- Manual screenshot capture is available with `F1`.
+- Pin-to-screen is available with `F2`.
+- Screenshot translation is available with `F3`.
+- The backend supports `mock`, `openai_compatible`, and `cpamc` translation providers.
 - API keys must never be placed in the client.
