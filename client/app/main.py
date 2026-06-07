@@ -12,6 +12,7 @@ from client.app.screenshot.capture import MssScreenCapture
 from client.app.screenshot.selector import QtManualSelectionSession
 from client.app.state import ClientState
 from client.app.translation.client import TranslationApiClient
+from client.app.translation.renderer import TranslationOverlayRenderer
 from client.app.ui.tray import ClientMainWindow, create_tray_icon
 
 
@@ -64,6 +65,7 @@ def run_app() -> int:
         screen_capture=MssScreenCapture(),
         pin_manager=PinManager(),
         translation_client=TranslationApiClient(config.backend_url),
+        translation_renderer=TranslationOverlayRenderer(),
         target_language=config.target_language,
         client_version=config.app_version,
     )

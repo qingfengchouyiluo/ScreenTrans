@@ -41,6 +41,25 @@ class FakePinManager:
         self.pinned_screenshots.append(screenshot)
 
 
+class FakeTranslationRenderer:
+    def __init__(self) -> None:
+        self.calls: list[tuple[CapturedScreenshot, TranslationResult]] = []
+        self.rendered_screenshot = CapturedScreenshot(
+            region=ScreenRegion(x=3, y=4, width=120, height=80),
+            width=120,
+            height=80,
+            png_bytes=b"translated-png",
+        )
+
+    def render(
+        self,
+        screenshot: CapturedScreenshot,
+        result: TranslationResult,
+    ) -> CapturedScreenshot:
+        self.calls.append((screenshot, result))
+        return self.rendered_screenshot
+
+
 class FakeTranslationClient:
     def __init__(self) -> None:
         self.calls: list[tuple[CapturedScreenshot, str, str]] = []
@@ -63,7 +82,7 @@ class FakeTranslationClient:
                     id="block-1",
                     bbox=[10, 20, 80, 24],
                     source_text="Mock source text",
-                    translated_text="模拟翻译文本",
+                    translated_text="Mock translated text",
                     confidence=0.99,
                 )
             ],
@@ -78,6 +97,7 @@ def create_controller(
     capture: FakeCapture | None = None,
     pin_manager: FakePinManager | None = None,
     translation_client: FakeTranslationClient | None = None,
+    translation_renderer: FakeTranslationRenderer | None = None,
     target_language: str = "zh-CN",
     client_version: str = "0.1.0",
 ) -> ClientController:
@@ -89,6 +109,7 @@ def create_controller(
         screen_capture=capture or FakeCapture(),
         pin_manager=pin_manager or FakePinManager(),
         translation_client=translation_client or FakeTranslationClient(),
+        translation_renderer=translation_renderer or FakeTranslationRenderer(),
         target_language=target_language,
         client_version=client_version,
     )
@@ -210,12 +231,16 @@ def test_translate_hotkey_uploads_latest_screenshot_and_logs_blocks():
     state = ClientState(latest_screenshot=screenshot)
     messages: list[str] = []
     statuses: list[str] = []
+    pin_manager = FakePinManager()
     translation_client = FakeTranslationClient()
+    translation_renderer = FakeTranslationRenderer()
     controller = create_controller(
         state=state,
         messages=messages,
         statuses=statuses,
+        pin_manager=pin_manager,
         translation_client=translation_client,
+        translation_renderer=translation_renderer,
         target_language="zh-CN",
         client_version="0.1.0",
     )
@@ -223,10 +248,15 @@ def test_translate_hotkey_uploads_latest_screenshot_and_logs_blocks():
     controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
 
     assert translation_client.calls == [(screenshot, "zh-CN", "0.1.0")]
+    assert translation_renderer.calls[0][0] is screenshot
+    assert translation_renderer.calls[0][1].request_id == "mock_123"
+    assert pin_manager.pinned_screenshots == [translation_renderer.rendered_screenshot]
+    assert state.latest_translated_screenshot is translation_renderer.rendered_screenshot
     assert state.latest_translation_request_id == "mock_123"
-    assert statuses[-1] == "Translation result: mock_123, 120 x 80 px, 1 block(s)."
-    assert messages[-3:] == [
+    assert statuses[-1] == "Translated screenshot pinned: 120 x 80 px."
+    assert messages[-4:] == [
         "Translation result: mock_123, 120 x 80 px, 1 block(s).",
-        "Block block-1: bbox=[10, 20, 80, 24], translated_text=模拟翻译文本",
+        "Block block-1: bbox=[10, 20, 80, 24], translated_text=Mock translated text",
+        "Translated screenshot pinned: 120 x 80 px.",
         "Translation request completed.",
     ]

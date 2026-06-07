@@ -8,7 +8,7 @@ Current stage:
 - The desktop client listens for `F1`, `F2`, and `F3`.
 - `F1` opens manual screenshot selection.
 - `F2` pins the latest screenshot as a frameless always-on-top window.
-- `F3` uploads the latest screenshot to the mock backend translation endpoint.
+- `F3` uploads the latest screenshot to the mock backend translation endpoint, renders translated text over the screenshot, and pins the translated image.
 - Triggered actions are shown in the client window status area and event log.
 - The backend can start and respond to `/health`.
 - Translation overlay rendering is not available yet.
@@ -71,4 +71,5 @@ Current stage:
 7. Press `F1`.
 8. Drag a rectangle and release the mouse.
 9. Press `F3`.
-10. Confirm the client event log shows `Translation result: mock_...`, a `Block ... bbox=...` line, and `Translation request completed.`
+10. Confirm the client event log shows `Translation result: mock_...`, a `Block ... bbox=...` line, `Translated screenshot pinned: ...`, and `Translation request completed.`
+11. Confirm a new pinned screenshot appears with the translated text drawn over the mock text region.

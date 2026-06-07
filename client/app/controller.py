@@ -8,6 +8,7 @@ from client.app.hotkeys import HotkeyAction, describe_hotkey_action
 from client.app.screenshot.capture import CapturedScreenshot, ScreenCapture, ScreenRegion
 from client.app.state import ClientState
 from client.app.translation.client import ScreenshotTranslationClient, TranslationResult
+from client.app.translation.renderer import TranslationRenderer
 
 
 logger = logging.getLogger(__name__)
@@ -35,6 +36,7 @@ class ClientController:
         screen_capture: ScreenCapture,
         pin_manager: ScreenshotPinManager,
         translation_client: ScreenshotTranslationClient,
+        translation_renderer: TranslationRenderer,
         target_language: str,
         client_version: str,
     ) -> None:
@@ -45,6 +47,7 @@ class ClientController:
         self._screen_capture = screen_capture
         self._pin_manager = pin_manager
         self._translation_client = translation_client
+        self._translation_renderer = translation_renderer
         self._target_language = target_language
         self._client_version = client_version
         self._active_selection: ManualSelectionSession | None = None
@@ -144,6 +147,23 @@ class ClientController:
                 f"Block {block.id}: bbox={block.bbox}, "
                 f"translated_text={block.translated_text}"
             )
+
+        try:
+            translated_screenshot = self._translation_renderer.render(screenshot, result)
+            self._pin_manager.pin(translated_screenshot)
+        except Exception as exc:
+            logger.exception("Translated screenshot rendering failed")
+            self._set_status("Translated screenshot rendering failed.")
+            self._log(f"Translated screenshot rendering failed: {exc}")
+            return
+
+        self._state.latest_translated_screenshot = translated_screenshot
+        pinned_message = (
+            f"Translated screenshot pinned: "
+            f"{translated_screenshot.width} x {translated_screenshot.height} px."
+        )
+        self._set_status(pinned_message)
+        self._log(pinned_message)
         self._log("Translation request completed.")
 
     def _clear_active_selection(self) -> None:
