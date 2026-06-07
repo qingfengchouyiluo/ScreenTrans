@@ -5,7 +5,11 @@ import logging
 import sys
 
 from client.app.config import load_config
+from client.app.controller import ClientController
 from client.app.hotkeys import HotkeyRegistry
+from client.app.screenshot.capture import MssScreenCapture
+from client.app.screenshot.selector import QtManualSelectionSession
+from client.app.state import ClientState
 from client.app.ui.tray import ClientMainWindow, create_tray_icon
 
 
@@ -48,9 +52,17 @@ def run_app() -> int:
     app.setApplicationVersion(config.app_version)
     app.setQuitOnLastWindowClosed(False)
 
+    state = ClientState()
     window = ClientMainWindow(config)
+    controller = ClientController(
+        state=state,
+        message_sink=window.record_system_message,
+        status_sink=window.set_status_message,
+        selection_factory=QtManualSelectionSession,
+        screen_capture=MssScreenCapture(),
+    )
     bridge = HotkeyBridge()
-    bridge.action_received.connect(window.record_hotkey_action)
+    bridge.action_received.connect(controller.handle_hotkey_action)
 
     registry = HotkeyRegistry(on_action=bridge.action_received.emit)
     app.aboutToQuit.connect(registry.stop)
@@ -64,6 +76,8 @@ def run_app() -> int:
 
     window.hotkey_bridge = bridge
     window.hotkey_registry = registry
+    window.client_state = state
+    window.client_controller = controller
 
     tray = create_tray_icon(app, window)
     if tray is not None:

@@ -29,7 +29,7 @@ class ClientMainWindow(QMainWindow):
         self.setMinimumSize(420, 220)
 
         self.status_label = QLabel(
-            "Stage 2 hotkey listener is running.\n"
+            "Stage 3 manual screenshot selection is running.\n"
             f"Backend: {config.backend_url}\n"
             f"Target language: {config.target_language}"
         )
@@ -53,8 +53,11 @@ class ClientMainWindow(QMainWindow):
 
     def record_hotkey_action(self, action: HotkeyAction) -> None:
         message = describe_hotkey_action(action)
-        self.status_label.setText(message)
+        self.set_status_message(message)
         self.record_system_message(message)
+
+    def set_status_message(self, message: str) -> None:
+        self.status_label.setText(message)
 
     def record_system_message(self, message: str) -> None:
         timestamp = datetime.now().strftime("%H:%M:%S")
