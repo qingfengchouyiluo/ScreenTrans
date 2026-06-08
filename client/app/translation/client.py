@@ -21,6 +21,19 @@ class TranslationBlock:
 
 
 @dataclass(frozen=True)
+class TranslationDiagnostics:
+    provider: str
+    model: str
+    real_api: bool
+    image_width: int
+    image_height: int
+    block_count: int
+    parser_fallback_used: bool
+    parser_mode: str
+    error_type: str | None = None
+
+
+@dataclass(frozen=True)
 class TranslationResult:
     request_id: str
     source_language: str
@@ -28,6 +41,7 @@ class TranslationResult:
     image_width: int
     image_height: int
     blocks: list[TranslationBlock]
+    diagnostics: TranslationDiagnostics | None = None
 
 
 @dataclass(frozen=True)
@@ -157,6 +171,7 @@ def _parse_translation_result(payload: dict) -> TranslationResult:
                 )
                 for block in payload["blocks"]
             ],
+            diagnostics=_parse_translation_diagnostics(payload.get("diagnostics")),
         )
     except (KeyError, TypeError, ValueError) as exc:
         field = _format_payload_error_field(exc)
@@ -164,6 +179,29 @@ def _parse_translation_result(payload: dict) -> TranslationResult:
             f"后端返回格式错误：缺少或无法解析字段 {field}。"
             "请确认后端服务正在运行最新版本。"
         ) from exc
+
+
+def _parse_translation_diagnostics(value: Any) -> TranslationDiagnostics | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise TypeError("diagnostics")
+
+    return TranslationDiagnostics(
+        provider=str(value["provider"]),
+        model=str(value["model"]),
+        real_api=bool(value["real_api"]),
+        image_width=int(value["image_width"]),
+        image_height=int(value["image_height"]),
+        block_count=int(value["block_count"]),
+        parser_fallback_used=bool(value["parser_fallback_used"]),
+        parser_mode=str(value["parser_mode"]),
+        error_type=(
+            None
+            if value.get("error_type") is None
+            else str(value.get("error_type"))
+        ),
+    )
 
 
 def _parse_backend_health(payload: dict) -> BackendHealth:

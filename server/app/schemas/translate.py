@@ -11,6 +11,18 @@ class TranslationBlock(BaseModel):
     confidence: float
 
 
+class TranslationDiagnostics(BaseModel):
+    provider: str
+    model: str
+    real_api: bool
+    image_width: int
+    image_height: int
+    block_count: int
+    parser_fallback_used: bool
+    parser_mode: str
+    error_type: str | None = None
+
+
 class TranslateImageResponse(BaseModel):
     request_id: str
     source_language: str
@@ -18,4 +30,4 @@ class TranslateImageResponse(BaseModel):
     image_width: int
     image_height: int
     blocks: list[TranslationBlock]
-
+    diagnostics: TranslationDiagnostics | None = None

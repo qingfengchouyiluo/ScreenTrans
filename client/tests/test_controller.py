@@ -11,7 +11,11 @@ from client.app.screenshot.annotation import ScreenshotAnnotation
 from client.app.screenshot.capture import CapturedScreenshot, ScreenRegion
 from client.app.screenshot.selection import ScreenshotSelection
 from client.app.state import ClientState
-from client.app.translation.client import TranslationBlock, TranslationResult
+from client.app.translation.client import (
+    TranslationBlock,
+    TranslationDiagnostics,
+    TranslationResult,
+)
 
 
 class FakeSelectionSession:
@@ -149,6 +153,34 @@ class FakeTranslationClient:
                     confidence=0.99,
                 )
             ],
+        )
+
+
+class DiagnosticTranslationClient(FakeTranslationClient):
+    def __init__(
+        self,
+        blocks: list[TranslationBlock] | None = None,
+        diagnostics: TranslationDiagnostics | None = None,
+    ) -> None:
+        super().__init__()
+        self._blocks = blocks
+        self._diagnostics = diagnostics
+
+    def translate_image(
+        self,
+        screenshot: CapturedScreenshot,
+        target_language: str,
+        client_version: str,
+    ) -> TranslationResult:
+        self.calls.append((screenshot, target_language, client_version))
+        return TranslationResult(
+            request_id="openai_compatible_123",
+            source_language="auto",
+            target_language=target_language,
+            image_width=screenshot.width,
+            image_height=screenshot.height,
+            blocks=self._blocks if self._blocks is not None else [],
+            diagnostics=self._diagnostics,
         )
 
 
@@ -601,6 +633,90 @@ def test_translate_hotkey_logs_current_pin_as_translation_source():
 
     assert translation_client.calls == [(pinned_screenshot, "zh-CN", "0.1.0")]
     assert "正在翻译当前贴图：220 x 160 px。" in messages
+
+
+def test_translate_hotkey_logs_provider_diagnostics_after_success():
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=1, y=2, width=120, height=80),
+        width=120,
+        height=80,
+        png_bytes=b"png",
+    )
+    diagnostics = TranslationDiagnostics(
+        provider="openai_compatible",
+        model="local-vision-model",
+        real_api=True,
+        image_width=120,
+        image_height=80,
+        block_count=1,
+        parser_fallback_used=True,
+        parser_mode="markdown_fence",
+        error_type=None,
+    )
+    translation_client = DiagnosticTranslationClient(
+        blocks=[
+            TranslationBlock(
+                id="block-1",
+                bbox=[10, 20, 80, 24],
+                source_text="Hello",
+                translated_text="你好",
+                confidence=0.99,
+            )
+        ],
+        diagnostics=diagnostics,
+    )
+    state = ClientState(latest_screenshot=screenshot)
+    messages: list[str] = []
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        translation_client=translation_client,
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+
+    assert (
+        "翻译诊断：provider=openai_compatible，模型=local-vision-model，"
+        "真实 API=是，文本块=1，解析=markdown_fence（容错）。"
+    ) in messages
+
+
+def test_translate_hotkey_logs_guidance_when_no_text_blocks_returned():
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=1, y=2, width=120, height=80),
+        width=120,
+        height=80,
+        png_bytes=b"png",
+    )
+    diagnostics = TranslationDiagnostics(
+        provider="openai_compatible",
+        model="local-vision-model",
+        real_api=True,
+        image_width=120,
+        image_height=80,
+        block_count=0,
+        parser_fallback_used=False,
+        parser_mode="strict_json",
+        error_type=None,
+    )
+    translation_client = DiagnosticTranslationClient(
+        blocks=[],
+        diagnostics=diagnostics,
+    )
+    state = ClientState(latest_screenshot=screenshot)
+    messages: list[str] = []
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        translation_client=translation_client,
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+
+    assert (
+        "未识别到文本块：可能是截图区域没有文字、模型不支持图片理解，"
+        "或模型返回格式异常。"
+    ) in messages
 
 
 def test_translate_hotkey_notifies_state_changed_after_rendering_result():

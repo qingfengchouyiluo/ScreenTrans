@@ -150,6 +150,16 @@ def test_openai_compatible_provider_sends_image_and_parses_json_blocks():
     assert [block.translated_text for block in result.blocks] == ["你好", "世界"]
     assert result.blocks[0].confidence == 0.9
     assert result.blocks[1].confidence == 1.0
+    assert result.diagnostics is not None
+    assert result.diagnostics.provider == "openai_compatible"
+    assert result.diagnostics.model == "local-vision-model"
+    assert result.diagnostics.real_api is True
+    assert result.diagnostics.image_width == 120
+    assert result.diagnostics.image_height == 80
+    assert result.diagnostics.block_count == 2
+    assert result.diagnostics.parser_fallback_used is False
+    assert result.diagnostics.parser_mode == "strict_json"
+    assert result.diagnostics.error_type is None
 
 
 def test_openai_compatible_provider_accepts_json_inside_markdown_fence():
@@ -166,6 +176,9 @@ def test_openai_compatible_provider_accepts_json_inside_markdown_fence():
     )
 
     assert result.blocks[0].translated_text == "甲"
+    assert result.diagnostics is not None
+    assert result.diagnostics.parser_fallback_used is True
+    assert result.diagnostics.parser_mode == "markdown_fence"
 
 
 def test_openai_compatible_provider_extracts_json_from_markdown_with_extra_text():
@@ -187,6 +200,9 @@ Done."""
 
     assert result.blocks[0].source_text == "B"
     assert result.blocks[0].translated_text == "乙"
+    assert result.diagnostics is not None
+    assert result.diagnostics.parser_fallback_used is True
+    assert result.diagnostics.parser_mode == "markdown_fence"
 
 
 def test_openai_compatible_provider_raises_clear_error_for_bad_json():
@@ -199,8 +215,13 @@ def test_openai_compatible_provider_raises_clear_error_for_bad_json():
             source_language="auto",
         )
     except RuntimeError as exc:
-        assert "模型返回内容格式错误" in str(exc)
-        assert "不是有效 JSON" in str(exc)
+        message = str(exc)
+        assert "模型返回内容格式错误" in message
+        assert "不是有效 JSON" in message
+        assert "错误类型：invalid_json" in message
+        assert "provider=openai_compatible" in message
+        assert "model=local-vision-model" in message
+        assert "120 x 80" in message
     else:
         raise AssertionError("Expected JSON parsing error")
 
@@ -229,6 +250,7 @@ def test_openai_compatible_provider_raises_clear_error_for_missing_block_field()
         message = str(exc)
         assert "模型返回内容格式错误" in message
         assert "blocks[0].translated_text" in message
+        assert "错误类型：invalid_block_field" in message
     else:
         raise AssertionError("Expected missing translated_text format error")
 
@@ -258,6 +280,7 @@ def test_openai_compatible_provider_raises_clear_error_for_invalid_bbox():
         message = str(exc)
         assert "模型返回内容格式错误" in message
         assert "blocks[0].bbox" in message
+        assert "错误类型：invalid_block_field" in message
     else:
         raise AssertionError("Expected invalid bbox format error")
 
@@ -282,6 +305,9 @@ def test_openai_compatible_provider_raises_clear_error_for_timeout():
         message = str(exc)
         assert "OpenAI 兼容翻译接口请求超时" in message
         assert "模型或中转服务响应太慢" in message
+        assert "错误类型：timeout" in message
+        assert "provider=openai_compatible" in message
+        assert "model=local-vision-model" in message
     else:
         raise AssertionError("Expected OpenAI-compatible timeout error")
 
@@ -307,5 +333,8 @@ def test_openai_compatible_provider_raises_clear_error_for_connection_failure():
         assert "无法连接 OpenAI 兼容翻译接口" in message
         assert "Base URL" in message
         assert "本地反代服务是否启动" in message
+        assert "错误类型：connection" in message
+        assert "provider=openai_compatible" in message
+        assert "model=local-vision-model" in message
     else:
         raise AssertionError("Expected OpenAI-compatible connection error")

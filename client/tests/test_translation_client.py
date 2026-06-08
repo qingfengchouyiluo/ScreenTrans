@@ -34,6 +34,17 @@ def test_translation_api_client_uploads_screenshot_and_parses_blocks():
                         "confidence": 0.99,
                     }
                 ],
+                "diagnostics": {
+                    "provider": "openai_compatible",
+                    "model": "local-vision-model",
+                    "real_api": True,
+                    "image_width": 120,
+                    "image_height": 80,
+                    "block_count": 1,
+                    "parser_fallback_used": True,
+                    "parser_mode": "markdown_fence",
+                    "error_type": None,
+                },
             },
         )
 
@@ -61,6 +72,14 @@ def test_translation_api_client_uploads_screenshot_and_parses_blocks():
     assert result.image_height == 80
     assert result.blocks[0].bbox == [12, 16, 96, 24]
     assert result.blocks[0].translated_text == "模拟翻译文本"
+    assert result.diagnostics is not None
+    assert result.diagnostics.provider == "openai_compatible"
+    assert result.diagnostics.model == "local-vision-model"
+    assert result.diagnostics.real_api is True
+    assert result.diagnostics.block_count == 1
+    assert result.diagnostics.parser_fallback_used is True
+    assert result.diagnostics.parser_mode == "markdown_fence"
+    assert result.diagnostics.error_type is None
 
 
 def test_translation_api_client_raises_clear_error_for_server_failure():

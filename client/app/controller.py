@@ -9,7 +9,11 @@ from client.app.screenshot.annotation import render_annotations
 from client.app.screenshot.capture import CapturedScreenshot, ScreenCapture, ScreenRegion
 from client.app.screenshot.selection import ScreenshotSelection
 from client.app.state import ClientState
-from client.app.translation.client import ScreenshotTranslationClient, TranslationResult
+from client.app.translation.client import (
+    ScreenshotTranslationClient,
+    TranslationDiagnostics,
+    TranslationResult,
+)
 from client.app.translation.renderer import TranslationRenderer
 from client.app.translation.worker import TranslationTaskRunner
 
@@ -275,6 +279,13 @@ class ClientController:
         summary = self._format_translation_summary(result)
         self._set_status(summary)
         self._log(summary)
+        if result.diagnostics is not None:
+            self._log(self._format_translation_diagnostics(result.diagnostics))
+        if not result.blocks:
+            self._log(
+                "未识别到文本块：可能是截图区域没有文字、模型不支持图片理解，"
+                "或模型返回格式异常。"
+            )
         for block in result.blocks:
             self._log(
                 f"文本块 {block.id}：bbox={block.bbox}，"
@@ -385,6 +396,25 @@ class ClientController:
             f"翻译结果：{result.request_id}，"
             f"{result.image_width} x {result.image_height} px，"
             f"{len(result.blocks)} 个文本块。"
+        )
+
+    @staticmethod
+    def _format_translation_diagnostics(
+        diagnostics: TranslationDiagnostics,
+    ) -> str:
+        real_api = "是" if diagnostics.real_api else "否"
+        fallback = "（容错）" if diagnostics.parser_fallback_used else ""
+        error_suffix = (
+            f"，错误类型={diagnostics.error_type}" if diagnostics.error_type else ""
+        )
+        return (
+            "翻译诊断："
+            f"provider={diagnostics.provider}，"
+            f"模型={diagnostics.model}，"
+            f"真实 API={real_api}，"
+            f"文本块={diagnostics.block_count}，"
+            f"解析={diagnostics.parser_mode}{fallback}"
+            f"{error_suffix}。"
         )
 
     @staticmethod

@@ -47,6 +47,17 @@ def test_translate_image_returns_mock_blocks_with_image_dimensions():
             "confidence": 0.99,
         }
     ]
+    assert payload["diagnostics"] == {
+        "provider": "mock",
+        "model": "mock",
+        "real_api": False,
+        "image_width": 120,
+        "image_height": 80,
+        "block_count": 1,
+        "parser_fallback_used": False,
+        "parser_mode": "mock",
+        "error_type": None,
+    }
 
 
 def test_translate_image_rejects_invalid_image_upload():

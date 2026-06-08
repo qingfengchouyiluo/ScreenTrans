@@ -4,6 +4,7 @@ from client.app.translation.client import (
     ScreenshotTranslationClient,
     TranslationApiClient,
     TranslationBlock,
+    TranslationDiagnostics,
     TranslationResult,
 )
 from client.app.translation.renderer import TranslationOverlayRenderer, TranslationRenderer
@@ -13,6 +14,7 @@ __all__ = [
     "ScreenshotTranslationClient",
     "TranslationApiClient",
     "TranslationBlock",
+    "TranslationDiagnostics",
     "TranslationResult",
     "TranslationOverlayRenderer",
     "TranslationRenderer",

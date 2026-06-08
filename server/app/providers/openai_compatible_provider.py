@@ -2,12 +2,20 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
-from server.app.schemas.translate import TranslateImageResponse, TranslationBlock
+from server.app.schemas.translate import (
+    TranslateImageResponse,
+    TranslationBlock,
+    TranslationDiagnostics,
+)
 from server.app.services.image_validation import UploadedImage
+
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -15,6 +23,13 @@ class OpenAICompatibleProviderConfig:
     base_url: str
     api_key: str
     model: str
+
+
+@dataclass(frozen=True)
+class JsonParseResult:
+    payload: dict[str, Any]
+    parser_mode: str
+    parser_fallback_used: bool
 
 
 class OpenAICompatibleTranslationProvider:
@@ -61,11 +76,67 @@ class OpenAICompatibleTranslationProvider:
                 ],
             )
         except Exception as exc:
-            raise _format_openai_request_error(exc) from exc
+            error_type = _classify_openai_request_error(exc)
+            formatted_error = _format_openai_request_error(exc)
+            _log_translation_diagnostics(
+                config=self._config,
+                image=image,
+                block_count=0,
+                parser_mode="request_error",
+                parser_fallback_used=False,
+                error_type=error_type,
+            )
+            raise RuntimeError(
+                _append_error_diagnostics(
+                    str(formatted_error),
+                    config=self._config,
+                    image=image,
+                    error_type=error_type,
+                )
+            ) from exc
 
-        content = _extract_response_content(response)
-        payload = _parse_json_content(content)
-        blocks = _parse_blocks(payload)
+        try:
+            content = _extract_response_content(response)
+            parse_result = _parse_json_content(content)
+            blocks = _parse_blocks(parse_result.payload)
+        except RuntimeError as exc:
+            error_type = _classify_response_format_error(exc)
+            _log_translation_diagnostics(
+                config=self._config,
+                image=image,
+                block_count=0,
+                parser_mode="response_format_error",
+                parser_fallback_used=False,
+                error_type=error_type,
+            )
+            raise RuntimeError(
+                _append_error_diagnostics(
+                    str(exc),
+                    config=self._config,
+                    image=image,
+                    error_type=error_type,
+                )
+            ) from exc
+
+        diagnostics = TranslationDiagnostics(
+            provider="openai_compatible",
+            model=self._config.model,
+            real_api=True,
+            image_width=image.width,
+            image_height=image.height,
+            block_count=len(blocks),
+            parser_fallback_used=parse_result.parser_fallback_used,
+            parser_mode=parse_result.parser_mode,
+            error_type=None,
+        )
+        _log_translation_diagnostics(
+            config=self._config,
+            image=image,
+            block_count=len(blocks),
+            parser_mode=parse_result.parser_mode,
+            parser_fallback_used=parse_result.parser_fallback_used,
+            error_type=None,
+        )
 
         return TranslateImageResponse(
             request_id=f"openai_compatible_{uuid4().hex}",
@@ -74,6 +145,7 @@ class OpenAICompatibleTranslationProvider:
             image_width=image.width,
             image_height=image.height,
             blocks=blocks,
+            diagnostics=diagnostics,
         )
 
     def _get_client(self) -> Any:
@@ -147,15 +219,32 @@ def _extract_response_content(response: Any) -> str:
     return content.strip()
 
 
-def _parse_json_content(content: str) -> dict[str, Any]:
-    payload: Any | None = None
+def _parse_json_content(content: str) -> JsonParseResult:
+    payload: dict[str, Any] | None = None
+    parser_mode = "strict_json"
+    parser_fallback_used = False
+    root_type_error = False
     json_error: json.JSONDecodeError | None = None
-    for candidate in _json_content_candidates(content):
+    for mode, candidate in _json_content_candidates(content):
         try:
-            payload = json.loads(candidate)
+            parsed = json.loads(candidate)
+            if not isinstance(parsed, dict):
+                root_type_error = True
+                parser_mode = mode
+                parser_fallback_used = mode != "strict_json"
+                break
+            payload = parsed
+            parser_mode = mode
+            parser_fallback_used = mode != "strict_json"
             break
         except json.JSONDecodeError as exc:
             json_error = exc
+
+    if root_type_error:
+        raise RuntimeError(
+            "模型返回内容格式错误：JSON 顶层必须是对象。"
+            "请检查当前模型是否支持图片理解和 JSON 输出。"
+        )
 
     if payload is None:
         raise RuntimeError(
@@ -163,28 +252,29 @@ def _parse_json_content(content: str) -> dict[str, Any]:
             "请检查当前模型是否支持图片理解和 JSON 输出。"
         ) from json_error
 
-    if not isinstance(payload, dict):
-        raise RuntimeError(
-            "模型返回内容格式错误：JSON 顶层必须是对象。"
-            "请检查当前模型是否支持图片理解和 JSON 输出。"
-        )
-
-    return payload
+    return JsonParseResult(
+        payload=payload,
+        parser_mode=parser_mode,
+        parser_fallback_used=parser_fallback_used,
+    )
 
 
-def _json_content_candidates(content: str) -> list[str]:
+def _json_content_candidates(content: str) -> list[tuple[str, str]]:
     candidates = [
-        _strip_markdown_fence(content),
-        _extract_first_markdown_fence(content),
-        _extract_first_json_object(content),
+        ("strict_json", content.strip()),
+        ("markdown_fence", _strip_markdown_fence(content)),
+        ("markdown_fence", _extract_first_markdown_fence(content)),
+        ("json_object_extract", _extract_first_json_object(content)),
     ]
-    cleaned: list[str] = []
-    for candidate in candidates:
+    cleaned: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for mode, candidate in candidates:
         if candidate is None:
             continue
         stripped = candidate.strip()
-        if stripped and stripped not in cleaned:
-            cleaned.append(stripped)
+        if stripped and stripped not in seen:
+            cleaned.append((mode, stripped))
+            seen.add(stripped)
     return cleaned
 
 
@@ -316,6 +406,84 @@ def _format_response_field_error(field_path: str, detail: str) -> RuntimeError:
         f"模型返回内容格式错误：字段 {field_path} {detail}"
         "请检查当前模型是否支持图片理解和严格 JSON 输出。"
     )
+
+
+def _log_translation_diagnostics(
+    config: OpenAICompatibleProviderConfig,
+    image: UploadedImage,
+    block_count: int,
+    parser_mode: str,
+    parser_fallback_used: bool,
+    error_type: str | None,
+) -> None:
+    logger.info(
+        "OpenAI-compatible translation diagnostics: provider=%s model=%s "
+        "image=%sx%s block_count=%s parser_mode=%s parser_fallback=%s "
+        "error_type=%s",
+        "openai_compatible",
+        config.model,
+        image.width,
+        image.height,
+        block_count,
+        parser_mode,
+        parser_fallback_used,
+        error_type or "none",
+    )
+
+
+def _append_error_diagnostics(
+    message: str,
+    config: OpenAICompatibleProviderConfig,
+    image: UploadedImage,
+    error_type: str,
+) -> str:
+    return (
+        f"{message}"
+        "诊断：provider=openai_compatible，"
+        f"model={config.model}，真实 API=是，"
+        f"图片={image.width} x {image.height}，"
+        f"错误类型：{error_type}。"
+    )
+
+
+def _classify_response_format_error(exc: RuntimeError) -> str:
+    message = str(exc)
+    if "不是有效 JSON" in message:
+        return "invalid_json"
+    if "message content" in message or "没有返回可读取" in message:
+        return "missing_message_content"
+    if "JSON 顶层必须是对象" in message:
+        return "invalid_json_root"
+    return "invalid_block_field"
+
+
+def _classify_openai_request_error(exc: Exception) -> str:
+    error_name = exc.__class__.__name__.lower()
+    if isinstance(exc, TimeoutError) or "timeout" in error_name:
+        return "timeout"
+    if isinstance(exc, ConnectionError) or any(
+        marker in error_name
+        for marker in (
+            "connection",
+            "connect",
+            "network",
+            "requesterror",
+        )
+    ):
+        return "connection"
+    if any(
+        marker in error_name
+        for marker in (
+            "authentication",
+            "permission",
+            "ratelimit",
+            "badrequest",
+            "notfound",
+            "apistatus",
+        )
+    ):
+        return "api_error"
+    return "request_error"
 
 
 def _format_openai_request_error(exc: Exception) -> RuntimeError:

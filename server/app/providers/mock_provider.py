@@ -2,7 +2,11 @@ from __future__ import annotations
 
 from uuid import uuid4
 
-from server.app.schemas.translate import TranslateImageResponse, TranslationBlock
+from server.app.schemas.translate import (
+    TranslateImageResponse,
+    TranslationBlock,
+    TranslationDiagnostics,
+)
 from server.app.services.image_validation import UploadedImage
 
 
@@ -33,5 +37,15 @@ class MockTranslationProvider:
                     confidence=0.99,
                 )
             ],
+            diagnostics=TranslationDiagnostics(
+                provider="mock",
+                model="mock",
+                real_api=False,
+                image_width=image.width,
+                image_height=image.height,
+                block_count=1,
+                parser_fallback_used=False,
+                parser_mode="mock",
+                error_type=None,
+            ),
         )
-
