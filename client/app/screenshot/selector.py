@@ -591,7 +591,7 @@ class SelectionOverlay(QWidget):
             self._pending_suggestion_click_pos = None
             self._pending_suggestion_rect = None
             if suggestion is not None and suggestion.contains(pos):
-                self._confirm_suggested_selection(suggestion)
+                self._select_suggested_selection(suggestion, pos)
             else:
                 self._update_idle_cursor_for_position(pos)
                 self.update()
@@ -629,7 +629,7 @@ class SelectionOverlay(QWidget):
                 return
             if self._mode is SelectionMode.IDLE and self._suggested_rect is not None:
                 event.accept()
-                self._confirm_suggested_selection(self._suggested_rect)
+                self._select_suggested_selection(self._suggested_rect)
                 return
 
         super().keyPressEvent(event)
@@ -681,11 +681,20 @@ class SelectionOverlay(QWidget):
         self._mode = SelectionMode.DRAGGING
         self.setCursor(Qt.CursorShape.CrossCursor)
 
-    def _confirm_suggested_selection(self, suggestion: QRect) -> None:
+    def _select_suggested_selection(
+        self,
+        suggestion: QRect,
+        cursor_pos: QPoint | None = None,
+    ) -> None:
         self._set_selection_rect(suggestion)
         self._suggested_rect = None
         self._mode = SelectionMode.SELECTED
-        self._confirm_selection()
+        self._hovered_toolbar_action = None
+        if cursor_pos is not None:
+            self._update_cursor_for_position(cursor_pos)
+        else:
+            self.setCursor(Qt.CursorShape.CrossCursor)
+        self.update()
 
     def _confirm_selection(self) -> None:
         region = self._selected_region()

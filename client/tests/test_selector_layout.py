@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QApplication
 from client.app.screenshot.capture import ScreenRegion
 from client.app.screenshot.selector import (
     SelectionOverlay,
+    SelectionMode,
     WindowSuggestionCandidate,
     choose_window_region_at_point,
     calculate_mask_rects,
@@ -471,7 +472,7 @@ def test_manual_drag_overrides_hover_suggestion():
         app.processEvents()
 
 
-def test_enter_confirms_suggested_selection():
+def test_enter_selects_suggested_selection_then_second_enter_confirms():
     app = QApplication.instance() or QApplication([])
     provider = FakeSuggestionProvider(ScreenRegion(x=20, y=30, width=100, height=80))
     overlay = SelectionOverlay(
@@ -492,6 +493,22 @@ def test_enter_confirms_suggested_selection():
                 Qt.KeyboardModifier.NoModifier,
             )
         )
+
+        assert selected == []
+        assert overlay._mode is SelectionMode.SELECTED
+        assert overlay._selection_rect() == QRect(20, 30, 100, 80)
+        assert overlay._suggested_rect is None
+
+        QTest.qWait(120)
+        assert selected == []
+
+        overlay.keyPressEvent(
+            QKeyEvent(
+                QEvent.Type.KeyPress,
+                Qt.Key.Key_Return,
+                Qt.KeyboardModifier.NoModifier,
+            )
+        )
         QTest.qWait(120)
 
         assert selected == [ScreenRegion(x=20, y=30, width=100, height=80)]
@@ -500,7 +517,7 @@ def test_enter_confirms_suggested_selection():
         app.processEvents()
 
 
-def test_single_click_inside_suggestion_confirms_selection():
+def test_single_click_inside_suggestion_selects_without_capturing_immediately():
     app = QApplication.instance() or QApplication([])
     provider = FakeSuggestionProvider(ScreenRegion(x=20, y=30, width=100, height=80))
     overlay = SelectionOverlay(
@@ -520,9 +537,13 @@ def test_single_click_inside_suggestion_confirms_selection():
         overlay.mouseReleaseEvent(
             _mouse_button_event(QEvent.Type.MouseButtonRelease, QPoint(50, 60))
         )
-        QTest.qWait(120)
 
-        assert selected == [ScreenRegion(x=20, y=30, width=100, height=80)]
+        assert selected == []
+        assert overlay._mode is SelectionMode.SELECTED
+        assert overlay._selection_rect() == QRect(20, 30, 100, 80)
+        assert overlay._suggested_rect is None
+        QTest.qWait(120)
+        assert selected == []
     finally:
         overlay.close()
         app.processEvents()
@@ -576,6 +597,164 @@ def test_drag_from_suggestion_area_still_creates_manual_selection():
         assert selected == []
         assert overlay._suggested_rect is None
         assert overlay._selection_rect() == QRect(50, 60, 60, 70)
+    finally:
+        overlay.close()
+        app.processEvents()
+
+
+def test_manual_drag_selection_waits_for_enter_before_capturing():
+    app = QApplication.instance() or QApplication([])
+    overlay = SelectionOverlay(
+        QRect(0, 0, 240, 180),
+        suggestion_provider=FakeSuggestionProvider(None),
+    )
+    selected: list[ScreenRegion] = []
+    overlay.region_selected.connect(selected.append)
+
+    try:
+        overlay.mousePressEvent(
+            _mouse_button_event(QEvent.Type.MouseButtonPress, QPoint(20, 30))
+        )
+        overlay.mouseMoveEvent(
+            _mouse_move_event(local=QPoint(120, 90), global_pos=QPoint(120, 90))
+        )
+        overlay.mouseReleaseEvent(
+            _mouse_button_event(QEvent.Type.MouseButtonRelease, QPoint(120, 90))
+        )
+
+        assert selected == []
+        assert overlay._mode is SelectionMode.SELECTED
+        assert overlay._selection_rect() == QRect(20, 30, 100, 60)
+
+        overlay.keyPressEvent(
+            QKeyEvent(
+                QEvent.Type.KeyPress,
+                Qt.Key.Key_Return,
+                Qt.KeyboardModifier.NoModifier,
+            )
+        )
+        QTest.qWait(120)
+
+        assert selected == [ScreenRegion(x=20, y=30, width=100, height=60)]
+    finally:
+        overlay.close()
+        app.processEvents()
+
+
+def test_confirm_toolbar_button_captures_selected_region():
+    app = QApplication.instance() or QApplication([])
+    overlay = SelectionOverlay(
+        QRect(0, 0, 240, 180),
+        suggestion_provider=FakeSuggestionProvider(None),
+    )
+    selected: list[ScreenRegion] = []
+    overlay.region_selected.connect(selected.append)
+
+    try:
+        overlay.mousePressEvent(
+            _mouse_button_event(QEvent.Type.MouseButtonPress, QPoint(20, 30))
+        )
+        overlay.mouseMoveEvent(
+            _mouse_move_event(local=QPoint(120, 90), global_pos=QPoint(120, 90))
+        )
+        overlay.mouseReleaseEvent(
+            _mouse_button_event(QEvent.Type.MouseButtonRelease, QPoint(120, 90))
+        )
+        selection = overlay._selection_rect()
+        assert selection == QRect(20, 30, 100, 60)
+        toolbar = overlay._toolbar_rect(selection)
+        assert toolbar is not None
+        buttons = dict(overlay._toolbar_buttons(toolbar))
+
+        overlay.mousePressEvent(
+            _mouse_button_event(
+                QEvent.Type.MouseButtonPress,
+                buttons["confirm"].center(),
+            )
+        )
+        QTest.qWait(120)
+
+        assert selected == [ScreenRegion(x=20, y=30, width=100, height=60)]
+    finally:
+        overlay.close()
+        app.processEvents()
+
+
+def test_cancel_toolbar_button_cancels_selected_region_without_capture():
+    app = QApplication.instance() or QApplication([])
+    overlay = SelectionOverlay(
+        QRect(0, 0, 240, 180),
+        suggestion_provider=FakeSuggestionProvider(None),
+    )
+    selected: list[ScreenRegion] = []
+    cancelled: list[bool] = []
+    overlay.region_selected.connect(selected.append)
+    overlay.selection_cancelled.connect(lambda: cancelled.append(True))
+
+    try:
+        overlay.mousePressEvent(
+            _mouse_button_event(QEvent.Type.MouseButtonPress, QPoint(20, 30))
+        )
+        overlay.mouseMoveEvent(
+            _mouse_move_event(local=QPoint(120, 90), global_pos=QPoint(120, 90))
+        )
+        overlay.mouseReleaseEvent(
+            _mouse_button_event(QEvent.Type.MouseButtonRelease, QPoint(120, 90))
+        )
+        selection = overlay._selection_rect()
+        assert selection == QRect(20, 30, 100, 60)
+        toolbar = overlay._toolbar_rect(selection)
+        assert toolbar is not None
+        buttons = dict(overlay._toolbar_buttons(toolbar))
+
+        overlay.mousePressEvent(
+            _mouse_button_event(
+                QEvent.Type.MouseButtonPress,
+                buttons["cancel"].center(),
+            )
+        )
+        QTest.qWait(120)
+
+        assert selected == []
+        assert cancelled == [True]
+    finally:
+        overlay.close()
+        app.processEvents()
+
+
+def test_selected_suggestion_escape_cancels_without_capturing():
+    app = QApplication.instance() or QApplication([])
+    provider = FakeSuggestionProvider(ScreenRegion(x=20, y=30, width=100, height=80))
+    overlay = SelectionOverlay(
+        QRect(0, 0, 240, 180),
+        suggestion_provider=provider,
+    )
+    selected: list[ScreenRegion] = []
+    cancelled: list[bool] = []
+    overlay.region_selected.connect(selected.append)
+    overlay.selection_cancelled.connect(lambda: cancelled.append(True))
+
+    try:
+        overlay.mouseMoveEvent(
+            _mouse_move_event(local=QPoint(25, 35), global_pos=QPoint(25, 35))
+        )
+        overlay.keyPressEvent(
+            QKeyEvent(
+                QEvent.Type.KeyPress,
+                Qt.Key.Key_Return,
+                Qt.KeyboardModifier.NoModifier,
+            )
+        )
+        overlay.keyPressEvent(
+            QKeyEvent(
+                QEvent.Type.KeyPress,
+                Qt.Key.Key_Escape,
+                Qt.KeyboardModifier.NoModifier,
+            )
+        )
+
+        assert selected == []
+        assert cancelled == [True]
     finally:
         overlay.close()
         app.processEvents()
