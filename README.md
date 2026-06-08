@@ -145,8 +145,8 @@ The formal app logo and icon assets live under `client/app/assets/`:
 
 ## Current MVP Status
 
-- Manual screenshot capture is available with `F1`.
-- Pin-to-screen is available with `F2`.
-- Screenshot translation is available with `F3`.
+- Screenshot capture is available with `F1`; confirmed captures are copied to the clipboard and can be annotated before confirmation.
+- Pin-to-screen is available with `F2` for the latest confirmed screenshot.
+- Screenshot translation is available with `F3` for the latest confirmed screenshot.
 - The backend supports `mock`, `openai_compatible`, and `cpamc` translation providers.
 - API keys must never be placed in the client.

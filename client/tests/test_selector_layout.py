@@ -125,6 +125,7 @@ def test_annotation_toolbar_exposes_basic_tools_colors_and_capture_actions():
             "color_red",
             "color_yellow",
             "color_blue",
+            "undo",
             "save",
             "cancel",
             "confirm",
@@ -356,6 +357,154 @@ def test_right_click_still_cancels_selected_region_when_there_is_no_annotation()
         )
 
         assert cancelled == [True]
+    finally:
+        overlay.close()
+        app.processEvents()
+
+
+def test_undo_toolbar_button_removes_latest_annotation_only():
+    app = QApplication.instance() or QApplication([])
+    overlay = SelectionOverlay(
+        QRect(0, 0, 460, 260),
+        suggestion_provider=FakeSuggestionProvider(None),
+    )
+    selected: list[object] = []
+    overlay.region_selected.connect(selected.append)
+
+    try:
+        overlay.mousePressEvent(
+            _mouse_button_event(QEvent.Type.MouseButtonPress, QPoint(20, 30))
+        )
+        overlay.mouseMoveEvent(
+            _mouse_move_event(local=QPoint(260, 150), global_pos=QPoint(260, 150))
+        )
+        overlay.mouseReleaseEvent(
+            _mouse_button_event(QEvent.Type.MouseButtonRelease, QPoint(260, 150))
+        )
+        selection = overlay._selection_rect()
+        assert selection == QRect(20, 30, 240, 120)
+        toolbar = overlay._toolbar_rect(selection)
+        assert toolbar is not None
+        buttons = dict(overlay._toolbar_buttons(toolbar))
+
+        overlay.mousePressEvent(
+            _mouse_button_event(
+                QEvent.Type.MouseButtonPress,
+                buttons["rectangle"].center(),
+            )
+        )
+        overlay.mousePressEvent(
+            _mouse_button_event(QEvent.Type.MouseButtonPress, QPoint(50, 60))
+        )
+        overlay.mouseMoveEvent(
+            _mouse_move_event(local=QPoint(150, 100), global_pos=QPoint(150, 100))
+        )
+        overlay.mouseReleaseEvent(
+            _mouse_button_event(QEvent.Type.MouseButtonRelease, QPoint(150, 100))
+        )
+        overlay.mousePressEvent(
+            _mouse_button_event(QEvent.Type.MouseButtonPress, QPoint(70, 80))
+        )
+        overlay.mouseMoveEvent(
+            _mouse_move_event(local=QPoint(190, 130), global_pos=QPoint(190, 130))
+        )
+        overlay.mouseReleaseEvent(
+            _mouse_button_event(QEvent.Type.MouseButtonRelease, QPoint(190, 130))
+        )
+        assert len(overlay._annotations) == 2
+
+        overlay.mousePressEvent(
+            _mouse_button_event(
+                QEvent.Type.MouseButtonPress,
+                buttons["undo"].center(),
+            )
+        )
+
+        assert overlay._mode is SelectionMode.SELECTED
+        assert overlay._annotations == [
+            ScreenshotAnnotation(
+                kind="rectangle",
+                points=((30, 30), (130, 70)),
+            )
+        ]
+
+        overlay.mousePressEvent(
+            _mouse_button_event(
+                QEvent.Type.MouseButtonPress,
+                buttons["confirm"].center(),
+            )
+        )
+        QTest.qWait(120)
+
+        assert selected == [
+            ScreenshotSelection(
+                region=ScreenRegion(x=20, y=30, width=240, height=120),
+                annotations=(
+                    ScreenshotAnnotation(
+                        kind="rectangle",
+                        points=((30, 30), (130, 70)),
+                    ),
+                ),
+            )
+        ]
+    finally:
+        overlay.close()
+        app.processEvents()
+
+
+def test_ctrl_z_undoes_latest_annotation_without_cancelling_selection():
+    app = QApplication.instance() or QApplication([])
+    overlay = SelectionOverlay(
+        QRect(0, 0, 460, 260),
+        suggestion_provider=FakeSuggestionProvider(None),
+    )
+    cancelled: list[bool] = []
+    overlay.selection_cancelled.connect(lambda: cancelled.append(True))
+
+    try:
+        overlay.mousePressEvent(
+            _mouse_button_event(QEvent.Type.MouseButtonPress, QPoint(20, 30))
+        )
+        overlay.mouseMoveEvent(
+            _mouse_move_event(local=QPoint(260, 150), global_pos=QPoint(260, 150))
+        )
+        overlay.mouseReleaseEvent(
+            _mouse_button_event(QEvent.Type.MouseButtonRelease, QPoint(260, 150))
+        )
+        selection = overlay._selection_rect()
+        assert selection == QRect(20, 30, 240, 120)
+        toolbar = overlay._toolbar_rect(selection)
+        assert toolbar is not None
+        buttons = dict(overlay._toolbar_buttons(toolbar))
+
+        overlay.mousePressEvent(
+            _mouse_button_event(
+                QEvent.Type.MouseButtonPress,
+                buttons["rectangle"].center(),
+            )
+        )
+        overlay.mousePressEvent(
+            _mouse_button_event(QEvent.Type.MouseButtonPress, QPoint(50, 60))
+        )
+        overlay.mouseMoveEvent(
+            _mouse_move_event(local=QPoint(150, 100), global_pos=QPoint(150, 100))
+        )
+        overlay.mouseReleaseEvent(
+            _mouse_button_event(QEvent.Type.MouseButtonRelease, QPoint(150, 100))
+        )
+        assert len(overlay._annotations) == 1
+
+        overlay.keyPressEvent(
+            QKeyEvent(
+                QEvent.Type.KeyPress,
+                Qt.Key.Key_Z,
+                Qt.KeyboardModifier.ControlModifier,
+            )
+        )
+
+        assert overlay._annotations == []
+        assert overlay._mode is SelectionMode.SELECTED
+        assert cancelled == []
     finally:
         overlay.close()
         app.processEvents()

@@ -6,7 +6,7 @@ Current stage:
 
 - The desktop client can start and show a basic window.
 - The desktop client intercepts `F1`, `F2`, and `F3` on Windows when possible.
-- `F1` opens manual screenshot selection and shows a preview after capture.
+- `F1` opens screenshot selection, keeps the selected region in a confirm state, supports basic annotations, and copies the confirmed screenshot to the clipboard.
 - `F2` pins the latest screenshot as a frameless always-on-top window.
 - `F3` uploads the latest screenshot to the backend translation endpoint in a background task, shows `正在翻译...`, renders translated text over the screenshot, and pins the translated image.
 - The client can choose and save the target language: Simplified Chinese, English, Japanese, or Korean.
@@ -36,14 +36,30 @@ Current stage:
 2. Press `F1`.
 3. Drag a rectangle on the fullscreen translucent overlay.
 4. Release the mouse.
-5. Confirm the client event log shows a message like `截图完成：640 x 360 px。`
-6. Confirm a temporary screenshot preview appears at the captured screen position.
-7. Press `Esc` while the preview window is focused, or right-click it.
-8. Confirm the preview closes.
-9. Press `F1` again.
-10. Press `Esc` while the selection overlay is visible.
-11. Confirm the client event log shows `已取消截图选区。`
-12. Quit the app from the tray menu to release the hotkeys.
+5. Confirm the selected area stays visible with a green border, size label, confirm button, save button, and annotation tools.
+6. Click the confirm button, or press `Enter`.
+7. Confirm the client event log shows a message like `截图完成：640 x 360 px。`
+8. Confirm the event log shows `已复制截图到剪贴板。按 F2 贴图，或按 F3 翻译。`
+9. Paste into another app, such as Paint, Word, or WeChat, and confirm the screenshot is on the clipboard.
+10. Press `F1` again.
+11. Press `Esc` while the selection overlay is visible.
+12. Confirm the client event log shows `已取消截图选区。`
+13. Quit the app from the tray menu to release the hotkeys.
+
+## Manual Annotation And Save Check
+
+1. Start the client with `.\scripts\run-client.ps1`.
+2. Press `F1`, drag a rectangle, and release the mouse.
+3. Pick rectangle, ellipse, arrow, or pen from the toolbar, then draw inside the selected area.
+4. Change between green, red, yellow, and blue, and confirm new annotations use the selected color.
+5. Click the undo button, or press `Ctrl+Z`, after drawing an annotation.
+6. Confirm the latest annotation is undone and the selected area is still visible.
+7. Right-click after drawing another annotation.
+8. Confirm right-click also undoes one annotation at a time; when no annotations remain, right-click cancels the selection.
+9. Click the save button.
+10. Confirm a save dialog opens; if you cancel it, confirm the event log shows `已取消保存截图。`
+11. Repeat the capture and click the confirm button instead of save.
+12. Confirm no save dialog opens and the screenshot is only copied to the clipboard.
 
 ## Manual Pin Check
 
@@ -51,8 +67,8 @@ Current stage:
 2. Press `F2` before taking a screenshot.
 3. Confirm the client event log shows `还没有可贴图的截图，请先按 F1 截图。`
 4. Press `F1`.
-5. Drag a rectangle and release the mouse.
-6. Confirm the temporary preview appears.
+5. Drag a rectangle, release the mouse, then click the confirm button or press `Enter`.
+6. Confirm the screenshot is copied to the clipboard and no pinned window appears yet.
 7. Press `F2`.
 8. Confirm a frameless pinned screenshot window appears on top of other windows.
 9. Drag the pinned screenshot with the left mouse button.
@@ -75,7 +91,7 @@ Current stage:
 2. Press `F3` before taking a screenshot.
 3. Confirm the client event log shows `还没有可翻译的截图，请先按 F1 截图。`
 4. Press `F1`.
-5. Drag a rectangle and release the mouse.
+5. Drag a rectangle, release the mouse, then click the confirm button or press `Enter`.
 6. Press `F3`.
 7. Confirm the client event log immediately shows `正在翻译...`.
 8. Confirm the client window stays usable while the request is running.

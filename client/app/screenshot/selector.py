@@ -57,6 +57,7 @@ TOOLBAR_ACTIONS = (
     "color_red",
     "color_yellow",
     "color_blue",
+    "undo",
     "save",
     "cancel",
     "confirm",
@@ -552,6 +553,10 @@ class SelectionOverlay(QWidget):
                 self._set_annotation_color(action)
                 event.accept()
                 return
+            if action == "undo":
+                self._undo_last_annotation()
+                event.accept()
+                return
             if action == "save":
                 self._confirm_selection(save_requested=True)
                 return
@@ -680,6 +685,14 @@ class SelectionOverlay(QWidget):
             self.update()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
+        if (
+            event.key() == Qt.Key.Key_Z
+            and event.modifiers() & Qt.KeyboardModifier.ControlModifier
+        ):
+            event.accept()
+            self._undo_last_annotation()
+            return
+
         if event.key() == Qt.Key.Key_Escape:
             event.accept()
             self._cancel()
@@ -1182,6 +1195,8 @@ class SelectionOverlay(QWidget):
                 self._draw_pen_icon(painter, button)
             elif action in ANNOTATION_COLORS:
                 self._draw_color_icon(painter, button, ANNOTATION_COLORS[action])
+            elif action == "undo":
+                self._draw_undo_icon(painter, button)
             elif action == "save":
                 self._draw_save_icon(painter, button)
             elif action == "cancel":
@@ -1240,6 +1255,27 @@ class SelectionOverlay(QWidget):
         painter.setPen(QPen(QColor(60, 65, 73), 1))
         painter.setBrush(QColor(*color))
         painter.drawEllipse(button.adjusted(10, 10, -10, -10))
+
+    def _draw_undo_icon(self, painter: QPainter, button: QRect) -> None:
+        painter.setPen(QPen(ACCENT_COLOR, 2))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        center = button.center()
+        painter.drawArc(
+            QRect(center.x() - 9, center.y() - 9, 18, 18),
+            35 * 16,
+            250 * 16,
+        )
+        painter.setBrush(ACCENT_COLOR)
+        painter.drawPolygon(
+            QPolygon(
+                [
+                    QPoint(center.x() - 11, center.y() - 1),
+                    QPoint(center.x() - 4, center.y() - 8),
+                    QPoint(center.x() - 3, center.y() + 2),
+                ]
+            )
+        )
+        painter.setBrush(Qt.BrushStyle.NoBrush)
 
     def _draw_save_icon(self, painter: QPainter, button: QRect) -> None:
         painter.setPen(QPen(ACCENT_COLOR, 2))
