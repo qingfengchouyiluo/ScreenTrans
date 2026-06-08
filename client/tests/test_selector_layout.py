@@ -121,10 +121,14 @@ def test_annotation_toolbar_exposes_basic_tools_colors_and_capture_actions():
             "ellipse",
             "arrow",
             "pen",
+            "mosaic",
             "color_green",
             "color_red",
             "color_yellow",
             "color_blue",
+            "width_thin",
+            "width_medium",
+            "width_thick",
             "undo",
             "save",
             "cancel",
@@ -198,6 +202,147 @@ def test_rectangle_annotation_is_emitted_with_selected_color():
                         kind="rectangle",
                         points=((30, 30), (150, 80)),
                         color=(245, 72, 72),
+                    ),
+                ),
+            )
+        ]
+    finally:
+        overlay.close()
+        app.processEvents()
+
+
+def test_annotation_width_toolbar_changes_emitted_annotation_width():
+    app = QApplication.instance() or QApplication([])
+    overlay = SelectionOverlay(
+        QRect(0, 0, 520, 280),
+        suggestion_provider=FakeSuggestionProvider(None),
+    )
+    selected: list[ScreenshotSelection] = []
+    overlay.region_selected.connect(selected.append)
+
+    try:
+        overlay.mousePressEvent(
+            _mouse_button_event(QEvent.Type.MouseButtonPress, QPoint(20, 30))
+        )
+        overlay.mouseMoveEvent(
+            _mouse_move_event(local=QPoint(260, 150), global_pos=QPoint(260, 150))
+        )
+        overlay.mouseReleaseEvent(
+            _mouse_button_event(QEvent.Type.MouseButtonRelease, QPoint(260, 150))
+        )
+        selection = overlay._selection_rect()
+        assert selection == QRect(20, 30, 240, 120)
+        toolbar = overlay._toolbar_rect(selection)
+        assert toolbar is not None
+        buttons = dict(overlay._toolbar_buttons(toolbar))
+
+        overlay.mousePressEvent(
+            _mouse_button_event(
+                QEvent.Type.MouseButtonPress,
+                buttons["width_thick"].center(),
+            )
+        )
+        overlay.mousePressEvent(
+            _mouse_button_event(
+                QEvent.Type.MouseButtonPress,
+                buttons["rectangle"].center(),
+            )
+        )
+        overlay.mousePressEvent(
+            _mouse_button_event(QEvent.Type.MouseButtonPress, QPoint(50, 60))
+        )
+        overlay.mouseMoveEvent(
+            _mouse_move_event(local=QPoint(170, 110), global_pos=QPoint(170, 110))
+        )
+        overlay.mouseReleaseEvent(
+            _mouse_button_event(QEvent.Type.MouseButtonRelease, QPoint(170, 110))
+        )
+        overlay.mousePressEvent(
+            _mouse_button_event(
+                QEvent.Type.MouseButtonPress,
+                buttons["confirm"].center(),
+            )
+        )
+        QTest.qWait(120)
+
+        assert selected == [
+            ScreenshotSelection(
+                region=ScreenRegion(x=20, y=30, width=240, height=120),
+                annotations=(
+                    ScreenshotAnnotation(
+                        kind="rectangle",
+                        points=((30, 30), (150, 80)),
+                        width=7,
+                    ),
+                ),
+            )
+        ]
+    finally:
+        overlay.close()
+        app.processEvents()
+
+
+def test_mosaic_annotation_is_emitted_as_brush_stroke_from_toolbar():
+    app = QApplication.instance() or QApplication([])
+    overlay = SelectionOverlay(
+        QRect(0, 0, 520, 280),
+        suggestion_provider=FakeSuggestionProvider(None),
+    )
+    selected: list[ScreenshotSelection] = []
+    overlay.region_selected.connect(selected.append)
+
+    try:
+        overlay.mousePressEvent(
+            _mouse_button_event(QEvent.Type.MouseButtonPress, QPoint(20, 30))
+        )
+        overlay.mouseMoveEvent(
+            _mouse_move_event(local=QPoint(260, 150), global_pos=QPoint(260, 150))
+        )
+        overlay.mouseReleaseEvent(
+            _mouse_button_event(QEvent.Type.MouseButtonRelease, QPoint(260, 150))
+        )
+        selection = overlay._selection_rect()
+        assert selection == QRect(20, 30, 240, 120)
+        toolbar = overlay._toolbar_rect(selection)
+        assert toolbar is not None
+        buttons = dict(overlay._toolbar_buttons(toolbar))
+
+        overlay.mousePressEvent(
+            _mouse_button_event(
+                QEvent.Type.MouseButtonPress,
+                buttons["mosaic"].center(),
+            )
+        )
+        overlay.mousePressEvent(
+            _mouse_button_event(QEvent.Type.MouseButtonPress, QPoint(50, 60))
+        )
+        overlay.mouseMoveEvent(
+            _mouse_move_event(local=QPoint(90, 75), global_pos=QPoint(90, 75))
+        )
+        overlay.mouseMoveEvent(
+            _mouse_move_event(local=QPoint(130, 95), global_pos=QPoint(130, 95))
+        )
+        overlay.mouseMoveEvent(
+            _mouse_move_event(local=QPoint(170, 110), global_pos=QPoint(170, 110))
+        )
+        overlay.mouseReleaseEvent(
+            _mouse_button_event(QEvent.Type.MouseButtonRelease, QPoint(170, 110))
+        )
+        overlay.mousePressEvent(
+            _mouse_button_event(
+                QEvent.Type.MouseButtonPress,
+                buttons["confirm"].center(),
+            )
+        )
+        QTest.qWait(120)
+
+        assert selected == [
+            ScreenshotSelection(
+                region=ScreenRegion(x=20, y=30, width=240, height=120),
+                annotations=(
+                    ScreenshotAnnotation(
+                        kind="mosaic",
+                        points=((30, 30), (70, 45), (110, 65), (150, 80)),
                     ),
                 ),
             )

@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
-from math import atan2, cos, pi, sin
+from math import atan2, cos, pi, sin, sqrt
 import os
 import sys
 from typing import Protocol
@@ -21,7 +21,10 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QApplication, QWidget
 
-from client.app.screenshot.annotation import ScreenshotAnnotation
+from client.app.screenshot.annotation import (
+    DEFAULT_ANNOTATION_WIDTH,
+    ScreenshotAnnotation,
+)
 from client.app.screenshot.capture import ScreenRegion, normalize_region
 from client.app.screenshot.selection import ScreenshotSelection
 
@@ -41,22 +44,31 @@ TOOLBAR_HEIGHT = 48
 TOOLBAR_MARGIN = 12
 TOOLBAR_BUTTON_GAP = 8
 TOOLBAR_HORIZONTAL_PADDING = 10
-ANNOTATION_TOOLS = ("rectangle", "ellipse", "arrow", "pen")
+ANNOTATION_TOOLS = ("rectangle", "ellipse", "arrow", "pen", "mosaic")
 ANNOTATION_COLORS = {
     "color_green": (6, 201, 131),
     "color_red": (245, 72, 72),
     "color_yellow": (245, 179, 38),
     "color_blue": (38, 132, 255),
 }
+ANNOTATION_WIDTHS = {
+    "width_thin": 2,
+    "width_medium": DEFAULT_ANNOTATION_WIDTH,
+    "width_thick": 7,
+}
 TOOLBAR_ACTIONS = (
     "rectangle",
     "ellipse",
     "arrow",
     "pen",
+    "mosaic",
     "color_green",
     "color_red",
     "color_yellow",
     "color_blue",
+    "width_thin",
+    "width_medium",
+    "width_thick",
     "undo",
     "save",
     "cancel",
@@ -471,6 +483,22 @@ def _clamp(value: int, minimum: int, maximum: int) -> int:
     return max(minimum, min(value, maximum))
 
 
+def _distance_to_segment(point: QPoint, start: QPoint, end: QPoint) -> float:
+    dx = end.x() - start.x()
+    dy = end.y() - start.y()
+    if dx == 0 and dy == 0:
+        return sqrt((point.x() - start.x()) ** 2 + (point.y() - start.y()) ** 2)
+
+    t = (
+        ((point.x() - start.x()) * dx + (point.y() - start.y()) * dy)
+        / (dx * dx + dy * dy)
+    )
+    t = max(0.0, min(1.0, t))
+    projection_x = start.x() + t * dx
+    projection_y = start.y() + t * dy
+    return sqrt((point.x() - projection_x) ** 2 + (point.y() - projection_y) ** 2)
+
+
 class SelectionOverlay(QWidget):
     region_selected = Signal(object)
     selection_cancelled = Signal()
@@ -497,6 +525,7 @@ class SelectionOverlay(QWidget):
         self._hovered_toolbar_action: str | None = None
         self._active_annotation_tool: str | None = None
         self._annotation_color = ANNOTATION_COLORS["color_green"]
+        self._annotation_width = ANNOTATION_WIDTHS["width_medium"]
         self._annotations: list[ScreenshotAnnotation] = []
         self._annotation_start: QPoint | None = None
         self._annotation_points: list[QPoint] = []
@@ -551,6 +580,10 @@ class SelectionOverlay(QWidget):
                 return
             if action in ANNOTATION_COLORS:
                 self._set_annotation_color(action)
+                event.accept()
+                return
+            if action in ANNOTATION_WIDTHS:
+                self._set_annotation_width(action)
                 event.accept()
                 return
             if action == "undo":
@@ -969,6 +1002,11 @@ class SelectionOverlay(QWidget):
         self._hovered_toolbar_action = action
         self.update()
 
+    def _set_annotation_width(self, action: str) -> None:
+        self._annotation_width = ANNOTATION_WIDTHS[action]
+        self._hovered_toolbar_action = action
+        self.update()
+
     def _start_annotation(self, pos: QPoint) -> None:
         selection = self._selection_rect()
         if selection is None or self._active_annotation_tool is None:
@@ -990,7 +1028,7 @@ class SelectionOverlay(QWidget):
             return
 
         clamped = self._clamp_point_to_selection(pos, selection)
-        if self._active_annotation_tool == "pen":
+        if self._active_annotation_tool in {"pen", "mosaic"}:
             if not self._annotation_points or self._annotation_points[-1] != clamped:
                 self._annotation_points.append(clamped)
         else:
@@ -1039,6 +1077,7 @@ class SelectionOverlay(QWidget):
             kind=self._active_annotation_tool,
             points=relative_points,
             color=self._annotation_color,
+            width=self._annotation_width,
         )
 
     def _is_meaningful_annotation(
@@ -1127,6 +1166,8 @@ class SelectionOverlay(QWidget):
         elif annotation.kind == "pen" and len(points) >= 2:
             for start, end in zip(points, points[1:]):
                 painter.drawLine(start, end)
+        elif annotation.kind == "mosaic" and len(points) >= 2:
+            self._draw_mosaic_annotation(painter, points, annotation)
 
     def _draw_arrow_annotation(
         self,
@@ -1148,6 +1189,57 @@ class SelectionOverlay(QWidget):
         )
         painter.setBrush(QColor(*annotation.color))
         painter.drawPolygon(QPolygon([end, left, right]))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+
+    def _draw_mosaic_annotation(
+        self,
+        painter: QPainter,
+        points: list[QPoint],
+        annotation: ScreenshotAnnotation,
+    ) -> None:
+        if len(points) < 2:
+            return
+
+        block_size = max(6, annotation.width * 3)
+        brush_size = max(4, annotation.width * 3)
+        painter.setPen(QPen(QColor(255, 255, 255, 160), 1))
+        painter.setBrush(QColor(80, 86, 96, 118))
+        for start, end in zip(points, points[1:]):
+            segment = QRect(start, end).normalized().adjusted(
+                -brush_size,
+                -brush_size,
+                brush_size,
+                brush_size,
+            )
+            y = segment.y()
+            row = 0
+            while y < segment.y() + segment.height():
+                x = segment.x()
+                column = 0
+                while x < segment.x() + segment.width():
+                    block = QRect(x, y, block_size, block_size)
+                    center = block.center()
+                    distance = _distance_to_segment(center, start, end)
+                    if distance <= brush_size / 2 and (row + column) % 2 == 0:
+                        painter.drawRect(block)
+                    x += block_size
+                    column += 1
+                y += block_size
+                row += 1
+
+        painter.setPen(QPen(QColor(80, 86, 96, 145), brush_size))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        for start, end in zip(points, points[1:]):
+            painter.drawLine(start, end)
+        for point in points:
+            painter.drawEllipse(
+                QRect(
+                    point.x() - brush_size // 2,
+                    point.y() - brush_size // 2,
+                    brush_size,
+                    brush_size,
+                )
+            )
         painter.setBrush(Qt.BrushStyle.NoBrush)
 
     def _draw_toolbar(self, painter: QPainter, selection: QRect) -> None:
@@ -1172,6 +1264,10 @@ class SelectionOverlay(QWidget):
                     action in ANNOTATION_COLORS
                     and ANNOTATION_COLORS[action] == self._annotation_color
                 )
+                or (
+                    action in ANNOTATION_WIDTHS
+                    and ANNOTATION_WIDTHS[action] == self._annotation_width
+                )
             ):
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(
@@ -1180,6 +1276,10 @@ class SelectionOverlay(QWidget):
                     or (
                         action in ANNOTATION_COLORS
                         and ANNOTATION_COLORS[action] == self._annotation_color
+                    )
+                    or (
+                        action in ANNOTATION_WIDTHS
+                        and ANNOTATION_WIDTHS[action] == self._annotation_width
                     )
                     else TOOLBAR_BUTTON_HOVER
                 )
@@ -1193,8 +1293,12 @@ class SelectionOverlay(QWidget):
                 self._draw_arrow_icon(painter, button)
             elif action == "pen":
                 self._draw_pen_icon(painter, button)
+            elif action == "mosaic":
+                self._draw_mosaic_icon(painter, button)
             elif action in ANNOTATION_COLORS:
                 self._draw_color_icon(painter, button, ANNOTATION_COLORS[action])
+            elif action in ANNOTATION_WIDTHS:
+                self._draw_width_icon(painter, button, ANNOTATION_WIDTHS[action])
             elif action == "undo":
                 self._draw_undo_icon(painter, button)
             elif action == "save":
@@ -1244,6 +1348,47 @@ class SelectionOverlay(QWidget):
             button.y() + 27,
             button.x() + 14,
             button.y() + 25,
+        )
+
+    def _draw_mosaic_icon(self, painter: QPainter, button: QRect) -> None:
+        painter.setPen(QPen(QColor(79, 88, 102), 1))
+        colors = [
+            QColor(96, 105, 120),
+            QColor(170, 178, 190),
+            QColor(124, 133, 148),
+            QColor(214, 219, 226),
+        ]
+        size = 6
+        start_x = button.x() + 8
+        start_y = button.y() + 8
+        index = 0
+        for row in range(3):
+            for column in range(3):
+                painter.setBrush(colors[index % len(colors)])
+                painter.drawRect(
+                    QRect(
+                        start_x + column * size,
+                        start_y + row * size,
+                        size,
+                        size,
+                    )
+                )
+                index += 1
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+
+    def _draw_width_icon(
+        self,
+        painter: QPainter,
+        button: QRect,
+        width: int,
+    ) -> None:
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(QColor(*self._annotation_color), width))
+        painter.drawLine(
+            button.x() + 8,
+            button.center().y(),
+            button.x() + button.width() - 8,
+            button.center().y(),
         )
 
     def _draw_color_icon(

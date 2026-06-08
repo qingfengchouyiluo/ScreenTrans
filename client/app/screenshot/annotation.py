@@ -31,7 +31,7 @@ def render_annotations(
     image = Image.open(BytesIO(screenshot.png_bytes)).convert("RGBA")
     draw = ImageDraw.Draw(image)
     for annotation in annotations:
-        _draw_annotation(draw, annotation)
+        _draw_annotation(image, draw, annotation)
 
     output = BytesIO()
     image.convert("RGB").save(output, format="PNG")
@@ -43,7 +43,11 @@ def render_annotations(
     )
 
 
-def _draw_annotation(draw: ImageDraw.ImageDraw, annotation: ScreenshotAnnotation) -> None:
+def _draw_annotation(
+    image: Image.Image,
+    draw: ImageDraw.ImageDraw,
+    annotation: ScreenshotAnnotation,
+) -> None:
     if annotation.kind == "rectangle" and len(annotation.points) >= 2:
         draw.rectangle(
             _ordered_box(annotation.points[0], annotation.points[-1]),
@@ -65,6 +69,8 @@ def _draw_annotation(draw: ImageDraw.ImageDraw, annotation: ScreenshotAnnotation
             width=annotation.width,
             joint="curve",
         )
+    elif annotation.kind == "mosaic" and len(annotation.points) >= 2:
+        _draw_mosaic(image, annotation)
 
 
 def _ordered_box(
@@ -94,3 +100,39 @@ def _draw_arrow(draw: ImageDraw.ImageDraw, annotation: ScreenshotAnnotation) -> 
         int(end[1] - size * sin(angle + pi / 6)),
     )
     draw.polygon([end, left, right], fill=annotation.color)
+
+
+def _draw_mosaic(image: Image.Image, annotation: ScreenshotAnnotation) -> None:
+    if len(annotation.points) < 2:
+        return
+
+    mask = Image.new("L", image.size, 0)
+    mask_draw = ImageDraw.Draw(mask)
+    brush_size = _mosaic_brush_size(annotation.width)
+    mask_draw.line(
+        annotation.points,
+        fill=255,
+        width=brush_size,
+        joint="curve",
+    )
+    radius = brush_size // 2
+    for x, y in annotation.points:
+        mask_draw.ellipse((x - radius, y - radius, x + radius, y + radius), fill=255)
+
+    block_size = _mosaic_block_size(annotation.width)
+    small_size = (
+        max(1, image.width // block_size),
+        max(1, image.height // block_size),
+    )
+    resampling = getattr(Image, "Resampling", Image).BILINEAR
+    nearest = getattr(Image, "Resampling", Image).NEAREST
+    pixelated = image.resize(small_size, resampling).resize(image.size, nearest)
+    image.paste(pixelated, (0, 0), mask)
+
+
+def _mosaic_brush_size(width: int) -> int:
+    return max(4, width * 3)
+
+
+def _mosaic_block_size(width: int) -> int:
+    return max(8, width * 4)
