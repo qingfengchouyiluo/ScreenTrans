@@ -25,13 +25,24 @@ class PinManager:
         screenshot: CapturedScreenshot,
         alternate_screenshot: CapturedScreenshot | None = None,
     ) -> object:
+        if self._windows:
+            window = self._windows[-1]
+            set_images = getattr(window, "set_images", None)
+            if set_images is not None:
+                set_images(screenshot, alternate_screenshot)
+                self._show_window(window)
+                return window
+
         window = self._window_factory(screenshot, alternate_screenshot)
         self._windows.append(window)
         self._connect_cleanup(window)
+        self._show_window(window)
+        return window
+
+    def _show_window(self, window: object) -> None:
         window.show()
         window.raise_()
         window.activateWindow()
-        return window
 
     def _connect_cleanup(self, window: object) -> None:
         destroyed = getattr(window, "destroyed", None)

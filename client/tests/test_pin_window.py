@@ -38,3 +38,27 @@ def test_pin_window_toggles_between_primary_and_alternate_image():
     finally:
         window.close()
         app.processEvents()
+
+
+def test_pin_window_updates_images_and_keeps_toggle_behavior():
+    app = QApplication.instance() or QApplication([])
+    first = make_png_screenshot((240, 240, 240))
+    original = make_png_screenshot((20, 120, 220))
+    translated = make_png_screenshot((220, 80, 20))
+    window = PinWindow(first)
+
+    try:
+        assert window.current_screenshot is first
+
+        window.set_images(translated, alternate_screenshot=original)
+        assert window.screenshot is translated
+        assert window.current_screenshot is translated
+
+        window.toggle_image()
+        assert window.current_screenshot is original
+
+        window.toggle_image()
+        assert window.current_screenshot is translated
+    finally:
+        window.close()
+        app.processEvents()

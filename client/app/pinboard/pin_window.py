@@ -48,6 +48,16 @@ class PinWindow(QWidget):
     def current_screenshot(self) -> CapturedScreenshot:
         return self._current_screenshot
 
+    def set_images(
+        self,
+        screenshot: CapturedScreenshot,
+        alternate_screenshot: CapturedScreenshot | None = None,
+    ) -> None:
+        self.screenshot = screenshot
+        self._primary_screenshot = screenshot
+        self._alternate_screenshot = alternate_screenshot
+        self._set_image(screenshot)
+
     def toggle_image(self) -> None:
         if self._alternate_screenshot is None:
             return
@@ -61,6 +71,8 @@ class PinWindow(QWidget):
         pixmap = self._load_pixmap(screenshot)
         self._current_screenshot = screenshot
         self._image_label.setPixmap(pixmap)
+        self.setFixedSize(pixmap.size())
+        self._image_label.setGeometry(self.rect())
 
     def _load_pixmap(self, screenshot: CapturedScreenshot) -> QPixmap:
         pixmap = QPixmap()
