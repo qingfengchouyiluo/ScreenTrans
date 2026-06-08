@@ -5,7 +5,9 @@ from collections.abc import Callable
 from typing import Protocol
 
 from client.app.hotkeys import HotkeyAction, describe_hotkey_action
+from client.app.screenshot.annotation import render_annotations
 from client.app.screenshot.capture import CapturedScreenshot, ScreenCapture, ScreenRegion
+from client.app.screenshot.selection import ScreenshotSelection
 from client.app.state import ClientState
 from client.app.translation.client import ScreenshotTranslationClient, TranslationResult
 from client.app.translation.renderer import TranslationRenderer
@@ -18,7 +20,7 @@ logger = logging.getLogger(__name__)
 class ManualSelectionSession(Protocol):
     def start(
         self,
-        on_selected: Callable[[ScreenRegion], None],
+        on_selected: Callable[[ScreenRegion | ScreenshotSelection], None],
         on_cancelled: Callable[[], None],
     ) -> None: ...
 
@@ -35,6 +37,10 @@ class ScreenshotClipboard(Protocol):
     def copy(self, screenshot: CapturedScreenshot) -> None: ...
 
 
+class ScreenshotSaver(Protocol):
+    def save(self, screenshot: CapturedScreenshot) -> bool: ...
+
+
 class ClientController:
     def __init__(
         self,
@@ -45,6 +51,7 @@ class ClientController:
         screen_capture: ScreenCapture,
         pin_manager: ScreenshotPinManager,
         clipboard: ScreenshotClipboard,
+        screenshot_saver: ScreenshotSaver | None,
         translation_client: ScreenshotTranslationClient,
         translation_renderer: TranslationRenderer,
         translation_task_runner: TranslationTaskRunner,
@@ -60,6 +67,7 @@ class ClientController:
         self._screen_capture = screen_capture
         self._pin_manager = pin_manager
         self._clipboard = clipboard
+        self._screenshot_saver = screenshot_saver
         self._translation_client = translation_client
         self._translation_renderer = translation_renderer
         self._translation_task_runner = translation_task_runner
@@ -96,7 +104,11 @@ class ClientController:
         self._active_selection = session
         session.start(self._capture_selected_region, self._cancel_capture_selection)
 
-    def _capture_selected_region(self, region: ScreenRegion) -> None:
+    def _capture_selected_region(
+        self,
+        selection: ScreenRegion | ScreenshotSelection,
+    ) -> None:
+        region = self._selection_region(selection)
         try:
             screenshot = self._screen_capture.capture(region)
         except Exception as exc:
@@ -106,6 +118,17 @@ class ClientController:
             self._log(f"截图失败：{exc}")
             return
 
+        annotations = self._selection_annotations(selection)
+        if annotations:
+            try:
+                screenshot = render_annotations(screenshot, annotations)
+            except Exception as exc:
+                logger.exception("Screenshot annotation rendering failed")
+                self._clear_active_selection()
+                self._set_status("截图标注渲染失败。")
+                self._log(f"截图标注渲染失败：{exc}")
+                return
+
         self._state.latest_screenshot = screenshot
         self._state.latest_screenshot_path = None
         self._clear_active_selection()
@@ -113,6 +136,7 @@ class ClientController:
         self._set_status(message)
         self._log(message)
         self._copy_capture_to_clipboard(screenshot)
+        self._save_capture_if_requested(screenshot, selection)
         self._notify_state_changed()
 
     def _cancel_capture_selection(self) -> None:
@@ -150,6 +174,30 @@ class ClientController:
             return
 
         self._log("已复制截图到剪贴板。按 F2 贴图，或按 F3 翻译。")
+
+    def _save_capture_if_requested(
+        self,
+        screenshot: CapturedScreenshot,
+        selection: ScreenRegion | ScreenshotSelection,
+    ) -> None:
+        if not isinstance(selection, ScreenshotSelection) or not selection.save_requested:
+            return
+
+        if self._screenshot_saver is None:
+            self._log("保存截图失败：保存功能未初始化。")
+            return
+
+        try:
+            saved = self._screenshot_saver.save(screenshot)
+        except Exception as exc:
+            logger.exception("Screenshot save failed")
+            self._log(f"保存截图失败：{exc}")
+            return
+
+        if saved:
+            self._log("已保存截图。")
+        else:
+            self._log("已取消保存截图。")
 
     def _translate_latest_screenshot(self) -> None:
         screenshot = self._state.latest_screenshot
@@ -261,6 +309,20 @@ class ClientController:
     @staticmethod
     def _format_captured_message(screenshot: CapturedScreenshot) -> str:
         return f"截图完成：{screenshot.width} x {screenshot.height} px。"
+
+    @staticmethod
+    def _selection_region(selection: ScreenRegion | ScreenshotSelection) -> ScreenRegion:
+        if isinstance(selection, ScreenshotSelection):
+            return selection.region
+        return selection
+
+    @staticmethod
+    def _selection_annotations(
+        selection: ScreenRegion | ScreenshotSelection,
+    ) -> tuple:
+        if isinstance(selection, ScreenshotSelection):
+            return selection.annotations
+        return ()
 
     @staticmethod
     def _format_translation_summary(result: TranslationResult) -> str:

@@ -1,9 +1,15 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from io import BytesIO
+
+from PIL import Image
+
 from client.app.controller import ClientController
 from client.app.hotkeys import HotkeyAction
+from client.app.screenshot.annotation import ScreenshotAnnotation
 from client.app.screenshot.capture import CapturedScreenshot, ScreenRegion
+from client.app.screenshot.selection import ScreenshotSelection
 from client.app.state import ClientState
 from client.app.translation.client import TranslationBlock, TranslationResult
 
@@ -57,6 +63,36 @@ class FakeClipboard:
         if self.error is not None:
             raise self.error
         self.copied_screenshots.append(screenshot)
+
+
+class FakeScreenshotSaver:
+    def __init__(self) -> None:
+        self.saved_screenshots: list[CapturedScreenshot] = []
+        self.error: Exception | None = None
+
+    def save(self, screenshot: CapturedScreenshot) -> bool:
+        if self.error is not None:
+            raise self.error
+        self.saved_screenshots.append(screenshot)
+        return True
+
+
+class FakeImageCapture:
+    def __init__(self) -> None:
+        self.captured_region = None
+        image = Image.new("RGB", (80, 60), color=(255, 255, 255))
+        buffer = BytesIO()
+        image.save(buffer, format="PNG")
+        self.png_bytes = buffer.getvalue()
+
+    def capture(self, region: ScreenRegion) -> CapturedScreenshot:
+        self.captured_region = region
+        return CapturedScreenshot(
+            region=region,
+            width=80,
+            height=60,
+            png_bytes=self.png_bytes,
+        )
 
 
 class FakeTranslationRenderer:
@@ -164,6 +200,7 @@ def create_controller(
     translation_result_sink: Callable[[TranslationResult], None] | None = None,
     state_changed_sink: Callable[[], None] | None = None,
     clipboard: FakeClipboard | None = None,
+    screenshot_saver: FakeScreenshotSaver | None = None,
 ) -> ClientController:
     return ClientController(
         state=state,
@@ -181,6 +218,7 @@ def create_controller(
         translation_result_sink=translation_result_sink,
         state_changed_sink=state_changed_sink,
         clipboard=clipboard or FakeClipboard(),
+        screenshot_saver=screenshot_saver or FakeScreenshotSaver(),
     )
 
 
@@ -255,6 +293,67 @@ def test_capture_hotkey_keeps_screenshot_when_clipboard_copy_fails():
     assert state.latest_screenshot_path is None
     assert clipboard.copied_screenshots == []
     assert messages[-1] == "复制截图到剪贴板失败：clipboard unavailable"
+
+
+def test_capture_hotkey_applies_selection_annotations_before_clipboard_copy():
+    state = ClientState()
+    messages: list[str] = []
+    session = FakeSelectionSession()
+    capture = FakeImageCapture()
+    clipboard = FakeClipboard()
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        session=session,
+        capture=capture,
+        clipboard=clipboard,
+    )
+
+    selection = ScreenshotSelection(
+        region=ScreenRegion(x=10, y=20, width=80, height=60),
+        annotations=(
+            ScreenshotAnnotation(
+                kind="rectangle",
+                points=((10, 10), (50, 40)),
+                color=(245, 72, 72),
+            ),
+        ),
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.CAPTURE)
+    session.on_selected(selection)
+
+    assert capture.captured_region == ScreenRegion(x=10, y=20, width=80, height=60)
+    assert state.latest_screenshot is not None
+    assert state.latest_screenshot.png_bytes != capture.png_bytes
+    assert clipboard.copied_screenshots == [state.latest_screenshot]
+
+
+def test_capture_hotkey_saves_screenshot_when_selection_requests_save():
+    state = ClientState()
+    messages: list[str] = []
+    session = FakeSelectionSession()
+    capture = FakeImageCapture()
+    screenshot_saver = FakeScreenshotSaver()
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        session=session,
+        capture=capture,
+        screenshot_saver=screenshot_saver,
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.CAPTURE)
+    session.on_selected(
+        ScreenshotSelection(
+            region=ScreenRegion(x=10, y=20, width=80, height=60),
+            save_requested=True,
+        )
+    )
+
+    assert state.latest_screenshot is not None
+    assert screenshot_saver.saved_screenshots == [state.latest_screenshot]
+    assert messages[-1] == "已保存截图。"
 
 
 def test_capture_cancel_logs_without_screenshot():

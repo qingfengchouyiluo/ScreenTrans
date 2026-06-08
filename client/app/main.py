@@ -19,6 +19,7 @@ from client.app.hotkeys import (
 from client.app.pinboard.pin_manager import PinManager
 from client.app.screenshot.capture import MssScreenCapture
 from client.app.screenshot.clipboard import QtScreenshotClipboard
+from client.app.screenshot.saver import QtScreenshotSaver
 from client.app.screenshot.selector import QtManualSelectionSession
 from client.app.single_instance import SingleInstanceLock
 from client.app.state import ClientState
@@ -121,6 +122,7 @@ def run_app() -> int:
         screen_capture=MssScreenCapture(),
         pin_manager=pin_manager,
         clipboard=QtScreenshotClipboard(),
+        screenshot_saver=QtScreenshotSaver(),
         translation_client=translation_client,
         translation_renderer=TranslationOverlayRenderer(),
         translation_task_runner=QtTranslationTaskRunner(),

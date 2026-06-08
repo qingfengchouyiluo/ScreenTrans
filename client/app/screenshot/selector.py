@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
+from math import atan2, cos, pi, sin
 import os
 import sys
 from typing import Protocol
@@ -16,10 +17,13 @@ from PySide6.QtGui import (
     QMouseEvent,
     QPainter,
     QPen,
+    QPolygon,
 )
 from PySide6.QtWidgets import QApplication, QWidget
 
+from client.app.screenshot.annotation import ScreenshotAnnotation
 from client.app.screenshot.capture import ScreenRegion, normalize_region
+from client.app.screenshot.selection import ScreenshotSelection
 
 
 MASK_COLOR = QColor(0, 0, 0, 112)
@@ -35,6 +39,28 @@ HANDLE_SIZE = 9
 TOOLBAR_BUTTON_SIZE = 34
 TOOLBAR_HEIGHT = 48
 TOOLBAR_MARGIN = 12
+TOOLBAR_BUTTON_GAP = 8
+TOOLBAR_HORIZONTAL_PADDING = 10
+ANNOTATION_TOOLS = ("rectangle", "ellipse", "arrow", "pen")
+ANNOTATION_COLORS = {
+    "color_green": (6, 201, 131),
+    "color_red": (245, 72, 72),
+    "color_yellow": (245, 179, 38),
+    "color_blue": (38, 132, 255),
+}
+TOOLBAR_ACTIONS = (
+    "rectangle",
+    "ellipse",
+    "arrow",
+    "pen",
+    "color_green",
+    "color_red",
+    "color_yellow",
+    "color_blue",
+    "save",
+    "cancel",
+    "confirm",
+)
 SUGGESTION_DRAG_THRESHOLD = 4
 SUGGESTION_MIN_CHILD_WIDTH = 48
 SUGGESTION_MIN_CHILD_HEIGHT = 32
@@ -53,6 +79,7 @@ class SelectionMode(Enum):
     SELECTED = "selected"
     MOVING = "moving"
     RESIZING = "resizing"
+    ANNOTATING = "annotating"
 
 
 class ResizeHandle(Enum):
@@ -467,6 +494,11 @@ class SelectionOverlay(QWidget):
         self._drag_start_rect: QRect | None = None
         self._active_handle: ResizeHandle | None = None
         self._hovered_toolbar_action: str | None = None
+        self._active_annotation_tool: str | None = None
+        self._annotation_color = ANNOTATION_COLORS["color_green"]
+        self._annotations: list[ScreenshotAnnotation] = []
+        self._annotation_start: QPoint | None = None
+        self._annotation_points: list[QPoint] = []
 
         self.setGeometry(self._virtual_geometry)
         self.setWindowTitle("Select screenshot region")
@@ -491,6 +523,8 @@ class SelectionOverlay(QWidget):
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.RightButton:
             event.accept()
+            if self._undo_last_annotation():
+                return
             self._cancel()
             return
 
@@ -508,8 +542,19 @@ class SelectionOverlay(QWidget):
 
         if self._mode is SelectionMode.SELECTED:
             action = self._toolbar_action_at(pos)
+            if action in ANNOTATION_TOOLS:
+                self._set_active_annotation_tool(action)
+                event.accept()
+                return
+            if action in ANNOTATION_COLORS:
+                self._set_annotation_color(action)
+                event.accept()
+                return
+            if action == "save":
+                self._confirm_selection(save_requested=True)
+                return
             if action == "confirm":
-                self._confirm_selection()
+                self._confirm_selection(save_requested=False)
                 return
             if action == "cancel":
                 self._cancel()
@@ -519,6 +564,11 @@ class SelectionOverlay(QWidget):
 
             selection = self._selection_rect()
             if selection is not None:
+                if self._active_annotation_tool is not None and selection.contains(pos):
+                    event.accept()
+                    self._start_annotation(pos)
+                    return
+
                 handle = self._resize_handle_at(pos, selection)
                 if handle is not None:
                     self._mode = SelectionMode.RESIZING
@@ -562,6 +612,11 @@ class SelectionOverlay(QWidget):
 
         if self._mode is SelectionMode.RESIZING:
             self._resize_selection(pos)
+            self.update()
+            return
+
+        if self._mode is SelectionMode.ANNOTATING:
+            self._update_annotation(pos)
             self.update()
             return
 
@@ -616,6 +671,12 @@ class SelectionOverlay(QWidget):
             self._update_cursor_for_position(event.position().toPoint())
             self.update()
 
+        if self._mode is SelectionMode.ANNOTATING:
+            self._finish_annotation(event.position().toPoint())
+            self._mode = SelectionMode.SELECTED
+            self._update_cursor_for_position(event.position().toPoint())
+            self.update()
+
     def keyPressEvent(self, event: QKeyEvent) -> None:
         if event.key() == Qt.Key.Key_Escape:
             event.accept()
@@ -636,6 +697,8 @@ class SelectionOverlay(QWidget):
 
     def contextMenuEvent(self, event) -> None:
         event.accept()
+        if self._undo_last_annotation():
+            return
         self._cancel()
 
     def paintEvent(self, event) -> None:
@@ -659,11 +722,15 @@ class SelectionOverlay(QWidget):
                 SelectionMode.SELECTED,
                 SelectionMode.MOVING,
                 SelectionMode.RESIZING,
+                SelectionMode.ANNOTATING,
             }:
                 self._draw_resize_handles(painter, visual_selection)
             self._draw_size_label(painter, visual_selection)
 
-            if self._mode is SelectionMode.SELECTED:
+            if selection is not None:
+                self._draw_annotations(painter, selection)
+
+            if self._mode in {SelectionMode.SELECTED, SelectionMode.ANNOTATING}:
                 self._draw_toolbar(painter, visual_selection)
 
         painter.end()
@@ -678,6 +745,10 @@ class SelectionOverlay(QWidget):
         self._suggested_rect = None
         self._pending_suggestion_click_pos = None
         self._pending_suggestion_rect = None
+        self._active_annotation_tool = None
+        self._annotations.clear()
+        self._annotation_start = None
+        self._annotation_points = []
         self._mode = SelectionMode.DRAGGING
         self.setCursor(Qt.CursorShape.CrossCursor)
 
@@ -690,22 +761,36 @@ class SelectionOverlay(QWidget):
         self._suggested_rect = None
         self._mode = SelectionMode.SELECTED
         self._hovered_toolbar_action = None
+        self._active_annotation_tool = None
+        self._annotations.clear()
+        self._annotation_start = None
+        self._annotation_points = []
         if cursor_pos is not None:
             self._update_cursor_for_position(cursor_pos)
         else:
             self.setCursor(Qt.CursorShape.CrossCursor)
         self.update()
 
-    def _confirm_selection(self) -> None:
+    def _confirm_selection(self, save_requested: bool = False) -> None:
         region = self._selected_region()
         if region is None:
             self._cancel()
             return
 
+        selected: ScreenRegion | ScreenshotSelection
+        if self._annotations or save_requested:
+            selected = ScreenshotSelection(
+                region=region,
+                annotations=tuple(self._annotations),
+                save_requested=save_requested,
+            )
+        else:
+            selected = region
+
         self.releaseKeyboard()
         self.releaseMouse()
         self.hide()
-        QTimer.singleShot(80, lambda selected=region: self.region_selected.emit(selected))
+        QTimer.singleShot(80, lambda selected=selected: self.region_selected.emit(selected))
         QTimer.singleShot(100, self.close)
 
     def _cancel(self) -> None:
@@ -852,6 +937,113 @@ class SelectionOverlay(QWidget):
         y = _clamp(rect.y(), bounds.y(), bounds.y() + bounds.height() - height)
         return QRect(x, y, width, height)
 
+    def _set_active_annotation_tool(self, action: str) -> None:
+        self._active_annotation_tool = (
+            None if self._active_annotation_tool == action else action
+        )
+        self._hovered_toolbar_action = action
+        self.update()
+
+    def _set_annotation_color(self, action: str) -> None:
+        self._annotation_color = ANNOTATION_COLORS[action]
+        self._hovered_toolbar_action = action
+        self.update()
+
+    def _start_annotation(self, pos: QPoint) -> None:
+        selection = self._selection_rect()
+        if selection is None or self._active_annotation_tool is None:
+            return
+
+        clamped = self._clamp_point_to_selection(pos, selection)
+        self._annotation_start = clamped
+        self._annotation_points = [clamped]
+        self._mode = SelectionMode.ANNOTATING
+        self.setCursor(Qt.CursorShape.CrossCursor)
+
+    def _update_annotation(self, pos: QPoint) -> None:
+        selection = self._selection_rect()
+        if (
+            selection is None
+            or self._active_annotation_tool is None
+            or self._annotation_start is None
+        ):
+            return
+
+        clamped = self._clamp_point_to_selection(pos, selection)
+        if self._active_annotation_tool == "pen":
+            if not self._annotation_points or self._annotation_points[-1] != clamped:
+                self._annotation_points.append(clamped)
+        else:
+            self._annotation_points = [self._annotation_start, clamped]
+
+    def _finish_annotation(self, pos: QPoint) -> None:
+        self._update_annotation(pos)
+        annotation = self._draft_annotation()
+        if annotation is not None:
+            self._annotations.append(annotation)
+        self._annotation_start = None
+        self._annotation_points = []
+
+    def _undo_last_annotation(self) -> bool:
+        if self._mode is SelectionMode.ANNOTATING and self._annotation_points:
+            self._annotation_start = None
+            self._annotation_points = []
+            self._mode = SelectionMode.SELECTED
+            self.update()
+            return True
+
+        if self._annotations:
+            self._annotations.pop()
+            self._mode = SelectionMode.SELECTED
+            self.update()
+            return True
+
+        return False
+
+    def _draft_annotation(self) -> ScreenshotAnnotation | None:
+        selection = self._selection_rect()
+        if (
+            selection is None
+            or self._active_annotation_tool is None
+            or len(self._annotation_points) < 2
+        ):
+            return None
+
+        relative_points = tuple(
+            self._relative_point(point, selection) for point in self._annotation_points
+        )
+        if not self._is_meaningful_annotation(relative_points):
+            return None
+
+        return ScreenshotAnnotation(
+            kind=self._active_annotation_tool,
+            points=relative_points,
+            color=self._annotation_color,
+        )
+
+    def _is_meaningful_annotation(
+        self,
+        points: tuple[tuple[int, int], ...],
+    ) -> bool:
+        if len(points) < 2:
+            return False
+
+        first = points[0]
+        last = points[-1]
+        return abs(first[0] - last[0]) >= 2 or abs(first[1] - last[1]) >= 2
+
+    def _relative_point(self, point: QPoint, selection: QRect) -> tuple[int, int]:
+        return (
+            _clamp(point.x() - selection.x(), 0, selection.width()),
+            _clamp(point.y() - selection.y(), 0, selection.height()),
+        )
+
+    def _clamp_point_to_selection(self, point: QPoint, selection: QRect) -> QPoint:
+        return QPoint(
+            _clamp(point.x(), selection.x(), selection.x() + selection.width()),
+            _clamp(point.y(), selection.y(), selection.y() + selection.height()),
+        )
+
     def _draw_resize_handles(self, painter: QPainter, selection: QRect) -> None:
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(ACCENT_COLOR)
@@ -878,6 +1070,66 @@ class SelectionOverlay(QWidget):
             text,
         )
 
+    def _draw_annotations(self, painter: QPainter, selection: QRect) -> None:
+        annotations = list(self._annotations)
+        draft = self._draft_annotation()
+        if draft is not None:
+            annotations.append(draft)
+
+        if not annotations:
+            return
+
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        for annotation in annotations:
+            self._draw_annotation(painter, selection, annotation)
+
+    def _draw_annotation(
+        self,
+        painter: QPainter,
+        selection: QRect,
+        annotation: ScreenshotAnnotation,
+    ) -> None:
+        points = [
+            QPoint(selection.x() + x, selection.y() + y)
+            for x, y in annotation.points
+        ]
+        if not points:
+            return
+
+        painter.setPen(QPen(QColor(*annotation.color), annotation.width))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        if annotation.kind == "rectangle" and len(points) >= 2:
+            painter.drawRect(QRect(points[0], points[-1]).normalized())
+        elif annotation.kind == "ellipse" and len(points) >= 2:
+            painter.drawEllipse(QRect(points[0], points[-1]).normalized())
+        elif annotation.kind == "arrow" and len(points) >= 2:
+            self._draw_arrow_annotation(painter, points[0], points[-1], annotation)
+        elif annotation.kind == "pen" and len(points) >= 2:
+            for start, end in zip(points, points[1:]):
+                painter.drawLine(start, end)
+
+    def _draw_arrow_annotation(
+        self,
+        painter: QPainter,
+        start: QPoint,
+        end: QPoint,
+        annotation: ScreenshotAnnotation,
+    ) -> None:
+        painter.drawLine(start, end)
+        angle = atan2(end.y() - start.y(), end.x() - start.x())
+        size = max(10, annotation.width * 4)
+        left = QPoint(
+            int(end.x() - size * cos(angle - pi / 6)),
+            int(end.y() - size * sin(angle - pi / 6)),
+        )
+        right = QPoint(
+            int(end.x() - size * cos(angle + pi / 6)),
+            int(end.y() - size * sin(angle + pi / 6)),
+        )
+        painter.setBrush(QColor(*annotation.color))
+        painter.drawPolygon(QPolygon([end, left, right]))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+
     def _draw_toolbar(self, painter: QPainter, selection: QRect) -> None:
         toolbar = self._toolbar_rect(selection)
         if toolbar is None:
@@ -893,15 +1145,102 @@ class SelectionOverlay(QWidget):
         painter.drawRoundedRect(toolbar.adjusted(0, 0, -1, -1), 8, 8)
 
         for action, button in self._toolbar_buttons(toolbar):
-            if action == self._hovered_toolbar_action:
+            if (
+                action == self._hovered_toolbar_action
+                or action == self._active_annotation_tool
+                or (
+                    action in ANNOTATION_COLORS
+                    and ANNOTATION_COLORS[action] == self._annotation_color
+                )
+            ):
                 painter.setPen(Qt.PenStyle.NoPen)
-                painter.setBrush(TOOLBAR_BUTTON_HOVER)
+                painter.setBrush(
+                    QColor(218, 248, 238)
+                    if action == self._active_annotation_tool
+                    or (
+                        action in ANNOTATION_COLORS
+                        and ANNOTATION_COLORS[action] == self._annotation_color
+                    )
+                    else TOOLBAR_BUTTON_HOVER
+                )
                 painter.drawRoundedRect(button, 5, 5)
 
-            if action == "cancel":
+            if action == "rectangle":
+                self._draw_rectangle_icon(painter, button)
+            elif action == "ellipse":
+                self._draw_ellipse_icon(painter, button)
+            elif action == "arrow":
+                self._draw_arrow_icon(painter, button)
+            elif action == "pen":
+                self._draw_pen_icon(painter, button)
+            elif action in ANNOTATION_COLORS:
+                self._draw_color_icon(painter, button, ANNOTATION_COLORS[action])
+            elif action == "save":
+                self._draw_save_icon(painter, button)
+            elif action == "cancel":
                 self._draw_cancel_icon(painter, button)
             elif action == "confirm":
                 self._draw_confirm_icon(painter, button)
+
+    def _draw_rectangle_icon(self, painter: QPainter, button: QRect) -> None:
+        painter.setPen(QPen(QColor(*self._annotation_color), 2))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRect(button.adjusted(9, 10, -9, -10))
+
+    def _draw_ellipse_icon(self, painter: QPainter, button: QRect) -> None:
+        painter.setPen(QPen(QColor(*self._annotation_color), 2))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawEllipse(button.adjusted(8, 9, -8, -9))
+
+    def _draw_arrow_icon(self, painter: QPainter, button: QRect) -> None:
+        painter.setPen(QPen(QColor(*self._annotation_color), 2))
+        start = QPoint(button.x() + 9, button.y() + 24)
+        end = QPoint(button.x() + 24, button.y() + 10)
+        painter.drawLine(start, end)
+        painter.setBrush(QColor(*self._annotation_color))
+        painter.drawPolygon(
+            QPolygon(
+                [
+                    end,
+                    QPoint(end.x() - 2, end.y() + 9),
+                    QPoint(end.x() - 9, end.y() + 2),
+                ]
+            )
+        )
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+
+    def _draw_pen_icon(self, painter: QPainter, button: QRect) -> None:
+        painter.setPen(QPen(QColor(*self._annotation_color), 2))
+        painter.drawLine(
+            button.x() + 10,
+            button.y() + 24,
+            button.x() + 23,
+            button.y() + 11,
+        )
+        painter.drawLine(
+            button.x() + 8,
+            button.y() + 27,
+            button.x() + 14,
+            button.y() + 25,
+        )
+
+    def _draw_color_icon(
+        self,
+        painter: QPainter,
+        button: QRect,
+        color: tuple[int, int, int],
+    ) -> None:
+        painter.setPen(QPen(QColor(60, 65, 73), 1))
+        painter.setBrush(QColor(*color))
+        painter.drawEllipse(button.adjusted(10, 10, -10, -10))
+
+    def _draw_save_icon(self, painter: QPainter, button: QRect) -> None:
+        painter.setPen(QPen(ACCENT_COLOR, 2))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        body = button.adjusted(9, 8, -9, -8)
+        painter.drawRect(body)
+        painter.drawLine(body.x() + 4, body.y() + 5, body.right() - 4, body.y() + 5)
+        painter.drawRect(body.adjusted(5, 14, -5, 0))
 
     def _draw_cancel_icon(self, painter: QPainter, button: QRect) -> None:
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -937,7 +1276,11 @@ class SelectionOverlay(QWidget):
         if selection.isEmpty():
             return None
 
-        width = TOOLBAR_BUTTON_SIZE * 2 + 28
+        width = (
+            TOOLBAR_BUTTON_SIZE * len(TOOLBAR_ACTIONS)
+            + TOOLBAR_BUTTON_GAP * (len(TOOLBAR_ACTIONS) - 1)
+            + TOOLBAR_HORIZONTAL_PADDING * 2
+        )
         return place_toolbar_rect(
             bounds=self.rect(),
             selection=selection,
@@ -947,19 +1290,14 @@ class SelectionOverlay(QWidget):
 
     def _toolbar_buttons(self, toolbar: QRect) -> list[tuple[str, QRect]]:
         top = toolbar.y() + (toolbar.height() - TOOLBAR_BUTTON_SIZE) // 2
-        x = toolbar.x() + 10
-        return [
-            ("cancel", QRect(x, top, TOOLBAR_BUTTON_SIZE, TOOLBAR_BUTTON_SIZE)),
-            (
-                "confirm",
-                QRect(
-                    x + TOOLBAR_BUTTON_SIZE + 8,
-                    top,
-                    TOOLBAR_BUTTON_SIZE,
-                    TOOLBAR_BUTTON_SIZE,
-                ),
-            ),
-        ]
+        x = toolbar.x() + TOOLBAR_HORIZONTAL_PADDING
+        buttons = []
+        for action in TOOLBAR_ACTIONS:
+            buttons.append(
+                (action, QRect(x, top, TOOLBAR_BUTTON_SIZE, TOOLBAR_BUTTON_SIZE))
+            )
+            x += TOOLBAR_BUTTON_SIZE + TOOLBAR_BUTTON_GAP
+        return buttons
 
     def _toolbar_action_at(self, pos: QPoint) -> str | None:
         selection = self._selection_rect()
@@ -1027,6 +1365,10 @@ class SelectionOverlay(QWidget):
             self.setCursor(Qt.CursorShape.ArrowCursor)
             return
 
+        if self._active_annotation_tool is not None and selection.contains(pos):
+            self.setCursor(Qt.CursorShape.CrossCursor)
+            return
+
         handle = self._resize_handle_at(pos, selection)
         if handle is not None:
             self._set_cursor_for_handle(handle)
@@ -1083,7 +1425,7 @@ class QtManualSelectionSession:
 
     def start(
         self,
-        on_selected: Callable[[ScreenRegion], None],
+        on_selected: Callable[[ScreenRegion | ScreenshotSelection], None],
         on_cancelled: Callable[[], None],
     ) -> None:
         overlay = SelectionOverlay()
