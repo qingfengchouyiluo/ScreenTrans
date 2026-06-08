@@ -11,9 +11,18 @@ class PinManager:
         self,
         window_factory: Callable[
             [CapturedScreenshot, CapturedScreenshot | None], object
-        ] = PinWindow,
+        ]
+        | None = None,
+        message_sink: Callable[[str], None] | None = None,
     ) -> None:
-        self._window_factory = window_factory
+        if window_factory is None:
+            self._window_factory = lambda screenshot, alternate_screenshot=None: PinWindow(
+                screenshot,
+                alternate_screenshot,
+                message_sink=message_sink,
+            )
+        else:
+            self._window_factory = window_factory
         self._windows: list[object] = []
 
     @property

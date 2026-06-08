@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Protocol
 
 from PySide6.QtCore import QPoint, Qt
@@ -33,6 +34,7 @@ class PinWindow(QWidget):
         tooltip: str = "拖动移动。单击切换原图/译图。滚轮缩放。右键打开菜单。Esc 或 Ctrl+W 关闭。",
         clipboard: ScreenshotClipboard | None = None,
         screenshot_saver: ScreenshotSaver | None = None,
+        message_sink: Callable[[str], None] | None = None,
     ) -> None:
         super().__init__()
         self.screenshot = screenshot
@@ -41,6 +43,7 @@ class PinWindow(QWidget):
         self._current_screenshot = screenshot
         self._clipboard = clipboard
         self._screenshot_saver = screenshot_saver
+        self._message_sink = message_sink
         self._drag_start: QPoint | None = None
         self._press_position: QPoint | None = None
         self._did_drag = False
@@ -103,14 +106,40 @@ class PinWindow(QWidget):
 
     def copy_current_image(self) -> None:
         clipboard = self._clipboard or QtScreenshotClipboard()
-        clipboard.copy(self._current_screenshot)
+        try:
+            clipboard.copy(self._current_screenshot)
+        except Exception as exc:
+            self._log(f"复制贴图到剪贴板失败：{exc}")
+            return
+
+        self._log(
+            "已复制贴图到剪贴板："
+            f"{self._current_screenshot.width} x {self._current_screenshot.height} px。"
+        )
 
     def save_current_image(self) -> bool:
         saver = self._screenshot_saver or QtScreenshotSaver()
-        return saver.save(self._current_screenshot)
+        try:
+            saved = saver.save(self._current_screenshot)
+        except Exception as exc:
+            self._log(f"保存贴图失败：{exc}")
+            return False
+
+        if saved:
+            self._log(
+                "已保存贴图："
+                f"{self._current_screenshot.width} x {self._current_screenshot.height} px。"
+            )
+        else:
+            self._log("已取消保存贴图。")
+        return saved
 
     def reset_size(self) -> None:
         self.set_scale_factor(1.0)
+        self._log(
+            "已重置贴图大小："
+            f"{self._current_screenshot.width} x {self._current_screenshot.height} px。"
+        )
 
     def set_scale_factor(self, scale_factor: float) -> None:
         clamped = max(MIN_SCALE_FACTOR, min(MAX_SCALE_FACTOR, scale_factor))
@@ -126,12 +155,20 @@ class PinWindow(QWidget):
         reset_action = menu.addAction("重置大小")
         reset_action.triggered.connect(lambda _checked=False: self.reset_size())
         close_action = menu.addAction("关闭贴图")
-        close_action.triggered.connect(lambda _checked=False: self.close())
+        close_action.triggered.connect(lambda _checked=False: self._close_from_context_menu())
         return menu
 
     def _show_context_menu(self, global_pos: QPoint) -> None:
         menu = self.create_context_menu()
         menu.exec(global_pos)
+
+    def _close_from_context_menu(self) -> None:
+        self._log("已关闭贴图窗口。")
+        self.close()
+
+    def _log(self, message: str) -> None:
+        if self._message_sink is not None:
+            self._message_sink(message)
 
     def _apply_scaled_pixmap(self) -> None:
         width = max(1, round(self._base_pixmap.width() * self._scale_factor))

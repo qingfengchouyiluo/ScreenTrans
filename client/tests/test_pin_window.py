@@ -34,10 +34,12 @@ class FakeClipboard:
 class FakeSaver:
     def __init__(self) -> None:
         self.saved: list[CapturedScreenshot] = []
+        self.return_value = True
 
     def save(self, screenshot: CapturedScreenshot) -> bool:
-        self.saved.append(screenshot)
-        return True
+        if self.return_value:
+            self.saved.append(screenshot)
+        return self.return_value
 
 
 def test_pin_window_toggles_between_primary_and_alternate_image():
@@ -118,11 +120,13 @@ def test_pin_window_copy_and_save_actions_use_current_image():
     translated = make_png_screenshot((20, 120, 220))
     clipboard = FakeClipboard()
     saver = FakeSaver()
+    messages: list[str] = []
     window = PinWindow(
         translated,
         alternate_screenshot=original,
         clipboard=clipboard,
         screenshot_saver=saver,
+        message_sink=messages.append,
     )
 
     try:
@@ -134,6 +138,32 @@ def test_pin_window_copy_and_save_actions_use_current_image():
 
         assert clipboard.copied == [original]
         assert saver.saved == [original]
+        assert messages == [
+            "已复制贴图到剪贴板：24 x 18 px。",
+            "已保存贴图：24 x 18 px。",
+        ]
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_pin_window_save_cancel_logs_message():
+    app = QApplication.instance() or QApplication([])
+    screenshot = make_png_screenshot((240, 240, 240))
+    saver = FakeSaver()
+    saver.return_value = False
+    messages: list[str] = []
+    window = PinWindow(
+        screenshot,
+        screenshot_saver=saver,
+        message_sink=messages.append,
+    )
+
+    try:
+        assert window.save_current_image() is False
+
+        assert saver.saved == []
+        assert messages == ["已取消保存贴图。"]
     finally:
         window.close()
         app.processEvents()
@@ -144,7 +174,13 @@ def test_pin_window_context_menu_actions_trigger_copy_save_reset_and_close():
     screenshot = make_png_screenshot((240, 240, 240))
     clipboard = FakeClipboard()
     saver = FakeSaver()
-    window = PinWindow(screenshot, clipboard=clipboard, screenshot_saver=saver)
+    messages: list[str] = []
+    window = PinWindow(
+        screenshot,
+        clipboard=clipboard,
+        screenshot_saver=saver,
+        message_sink=messages.append,
+    )
     destroyed: list[bool] = []
     window.destroyed.connect(lambda: destroyed.append(True))
     window.show()
@@ -162,11 +198,17 @@ def test_pin_window_context_menu_actions_trigger_copy_save_reset_and_close():
         assert clipboard.copied == [screenshot]
         assert saver.saved == [screenshot]
         assert window.scale_factor == 1.0
+        assert messages == [
+            "已复制贴图到剪贴板：24 x 18 px。",
+            "已保存贴图：24 x 18 px。",
+            "已重置贴图大小：24 x 18 px。",
+        ]
 
         actions["关闭贴图"].trigger()
         app.processEvents()
 
         assert destroyed == [True]
+        assert messages[-1] == "已关闭贴图窗口。"
     finally:
         if menu is not None and not destroyed:
             menu.close()

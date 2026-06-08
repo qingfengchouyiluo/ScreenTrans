@@ -44,6 +44,7 @@ class FakePinManager:
     def __init__(self) -> None:
         self.pinned_screenshots: list[CapturedScreenshot] = []
         self.pinned_alternates: list[CapturedScreenshot | None] = []
+        self.windows: list[object] = []
 
     def pin(
         self,
@@ -52,6 +53,12 @@ class FakePinManager:
     ) -> None:
         self.pinned_screenshots.append(screenshot)
         self.pinned_alternates.append(alternate_screenshot)
+        self.windows = [FakePinnedWindow(screenshot)]
+
+
+class FakePinnedWindow:
+    def __init__(self, current_screenshot: CapturedScreenshot) -> None:
+        self.current_screenshot = current_screenshot
 
 
 class FakeClipboard:
@@ -69,12 +76,14 @@ class FakeScreenshotSaver:
     def __init__(self) -> None:
         self.saved_screenshots: list[CapturedScreenshot] = []
         self.error: Exception | None = None
+        self.return_value = True
 
     def save(self, screenshot: CapturedScreenshot) -> bool:
         if self.error is not None:
             raise self.error
-        self.saved_screenshots.append(screenshot)
-        return True
+        if self.return_value:
+            self.saved_screenshots.append(screenshot)
+        return self.return_value
 
 
 class FakeImageCapture:
@@ -251,8 +260,11 @@ def test_capture_hotkey_starts_selection_and_stores_screenshot():
     assert state.latest_screenshot_path is None
     assert clipboard.copied_screenshots == [state.latest_screenshot]
     assert pin_manager.pinned_screenshots == []
-    assert statuses[-1] == "截图完成：300 x 120 px。"
-    assert messages[-1] == "已复制截图到剪贴板。按 F2 贴图，或按 F3 翻译。"
+    assert statuses[-1] == "截图完成：300 x 120 px，不包含标注。"
+    assert messages[-1] == (
+        "已复制截图到剪贴板：300 x 120 px，不包含标注。"
+        "按 F2 贴图，或按 F3 翻译。"
+    )
 
 
 def test_capture_hotkey_notifies_state_changed_after_screenshot():
@@ -327,6 +339,11 @@ def test_capture_hotkey_applies_selection_annotations_before_clipboard_copy():
     assert state.latest_screenshot is not None
     assert state.latest_screenshot.png_bytes != capture.png_bytes
     assert clipboard.copied_screenshots == [state.latest_screenshot]
+    assert "截图完成：80 x 60 px，包含 1 个标注。" in messages
+    assert messages[-1] == (
+        "已复制截图到剪贴板：80 x 60 px，包含 1 个标注。"
+        "按 F2 贴图，或按 F3 翻译。"
+    )
 
 
 def test_capture_hotkey_saves_screenshot_when_selection_requests_save():
@@ -353,7 +370,35 @@ def test_capture_hotkey_saves_screenshot_when_selection_requests_save():
 
     assert state.latest_screenshot is not None
     assert screenshot_saver.saved_screenshots == [state.latest_screenshot]
-    assert messages[-1] == "已保存截图。"
+    assert messages[-1] == "已保存截图：80 x 60 px。"
+
+
+def test_capture_hotkey_logs_cancelled_save_when_save_dialog_is_cancelled():
+    state = ClientState()
+    messages: list[str] = []
+    session = FakeSelectionSession()
+    capture = FakeImageCapture()
+    screenshot_saver = FakeScreenshotSaver()
+    screenshot_saver.return_value = False
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        session=session,
+        capture=capture,
+        screenshot_saver=screenshot_saver,
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.CAPTURE)
+    session.on_selected(
+        ScreenshotSelection(
+            region=ScreenRegion(x=10, y=20, width=80, height=60),
+            save_requested=True,
+        )
+    )
+
+    assert state.latest_screenshot is not None
+    assert screenshot_saver.saved_screenshots == []
+    assert messages[-1] == "已取消保存截图。"
 
 
 def test_capture_cancel_logs_without_screenshot():
@@ -413,8 +458,14 @@ def test_pin_hotkey_pins_latest_screenshot():
     controller.handle_hotkey_action(HotkeyAction.PIN)
 
     assert pin_manager.pinned_screenshots == [screenshot]
-    assert statuses[-1] == "已贴出截图：200 x 100 px。"
-    assert messages[-1] == "已贴出截图：200 x 100 px。"
+    assert statuses[-1] == (
+        "已贴出截图：200 x 100 px。"
+        "滚轮可缩放，右键可复制/保存/重置/关闭。"
+    )
+    assert messages[-1] == (
+        "已贴出截图：200 x 100 px。"
+        "滚轮可缩放，右键可复制/保存/重置/关闭。"
+    )
 
 
 def test_pin_hotkey_notifies_state_changed_after_successful_pin():
@@ -489,8 +540,8 @@ def test_translate_hotkey_starts_background_task_then_pins_result():
     assert translation_renderer.calls == []
     assert pin_manager.pinned_screenshots == []
     assert len(translation_task_runner.jobs) == 1
-    assert statuses[-1] == "正在翻译..."
-    assert messages[-1] == "正在翻译..."
+    assert statuses[-1] == "正在翻译最近截图（原图）：120 x 80 px。"
+    assert messages[-1] == "正在翻译最近截图（原图）：120 x 80 px。"
 
     translation_task_runner.complete_next()
 
@@ -501,13 +552,55 @@ def test_translate_hotkey_starts_background_task_then_pins_result():
     assert pin_manager.pinned_alternates == [screenshot]
     assert state.latest_translated_screenshot is translation_renderer.rendered_screenshot
     assert state.latest_translation_request_id == "mock_123"
-    assert statuses[-1] == "已贴出翻译截图：120 x 80 px。"
+    assert statuses[-1] == (
+        "翻译完成：已更新当前贴图为译图，120 x 80 px。"
+        "单击贴图可切换原图/译图。"
+    )
     assert messages[-4:] == [
         "翻译结果：mock_123，120 x 80 px，1 个文本块。",
         "文本块 block-1：bbox=[10, 20, 80, 24]，译文=Mock translated text",
-        "已贴出翻译截图：120 x 80 px。",
-        "翻译请求完成。",
+        (
+            "翻译完成：已更新当前贴图为译图，120 x 80 px。"
+            "单击贴图可切换原图/译图。"
+        ),
+        "翻译请求完成：已更新贴图。",
     ]
+
+
+def test_translate_hotkey_logs_current_pin_as_translation_source():
+    latest_screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=1, y=2, width=120, height=80),
+        width=120,
+        height=80,
+        png_bytes=b"latest-png",
+    )
+    pinned_screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=9, y=10, width=220, height=160),
+        width=220,
+        height=160,
+        png_bytes=b"pinned-png",
+    )
+    state = ClientState(latest_screenshot=latest_screenshot)
+    messages: list[str] = []
+    statuses: list[str] = []
+    pin_manager = FakePinManager()
+    pin_manager.windows = [FakePinnedWindow(pinned_screenshot)]
+    translation_client = FakeTranslationClient()
+    translation_task_runner = QueuedTranslationTaskRunner()
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        statuses=statuses,
+        pin_manager=pin_manager,
+        translation_client=translation_client,
+        translation_task_runner=translation_task_runner,
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+    translation_task_runner.complete_next()
+
+    assert translation_client.calls == [(pinned_screenshot, "zh-CN", "0.1.0")]
+    assert "正在翻译当前贴图：220 x 160 px。" in messages
 
 
 def test_translate_hotkey_notifies_state_changed_after_rendering_result():
@@ -552,7 +645,7 @@ def test_translate_hotkey_uses_updated_target_language():
     controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
 
     assert translation_client.calls == [(screenshot, "ja", "0.1.0")]
-    assert messages[-1] == "翻译请求完成。"
+    assert messages[-1] == "翻译请求完成：已更新贴图。"
 
 
 def test_translation_result_sink_receives_request_id():

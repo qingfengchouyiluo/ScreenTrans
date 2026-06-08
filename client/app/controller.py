@@ -26,6 +26,9 @@ class ManualSelectionSession(Protocol):
 
 
 class ScreenshotPinManager(Protocol):
+    @property
+    def windows(self) -> list[object]: ...
+
     def pin(
         self,
         screenshot: CapturedScreenshot,
@@ -119,6 +122,7 @@ class ClientController:
             return
 
         annotations = self._selection_annotations(selection)
+        annotation_count = len(annotations)
         if annotations:
             try:
                 screenshot = render_annotations(screenshot, annotations)
@@ -132,10 +136,10 @@ class ClientController:
         self._state.latest_screenshot = screenshot
         self._state.latest_screenshot_path = None
         self._clear_active_selection()
-        message = self._format_captured_message(screenshot)
+        message = self._format_captured_message(screenshot, annotation_count)
         self._set_status(message)
         self._log(message)
-        self._copy_capture_to_clipboard(screenshot)
+        self._copy_capture_to_clipboard(screenshot, annotation_count)
         self._save_capture_if_requested(screenshot, selection)
         self._notify_state_changed()
 
@@ -160,12 +164,16 @@ class ClientController:
             self._log(f"创建贴图窗口失败：{exc}")
             return
 
-        message = f"已贴出截图：{screenshot.width} x {screenshot.height} px。"
+        message = self._format_pin_message(screenshot)
         self._set_status(message)
         self._log(message)
         self._notify_state_changed()
 
-    def _copy_capture_to_clipboard(self, screenshot: CapturedScreenshot) -> None:
+    def _copy_capture_to_clipboard(
+        self,
+        screenshot: CapturedScreenshot,
+        annotation_count: int,
+    ) -> None:
         try:
             self._clipboard.copy(screenshot)
         except Exception as exc:
@@ -173,7 +181,11 @@ class ClientController:
             self._log(f"复制截图到剪贴板失败：{exc}")
             return
 
-        self._log("已复制截图到剪贴板。按 F2 贴图，或按 F3 翻译。")
+        self._log(
+            f"已复制截图到剪贴板：{screenshot.width} x {screenshot.height} px，"
+            f"{self._format_annotation_summary(annotation_count)}。"
+            "按 F2 贴图，或按 F3 翻译。"
+        )
 
     def _save_capture_if_requested(
         self,
@@ -195,12 +207,12 @@ class ClientController:
             return
 
         if saved:
-            self._log("已保存截图。")
+            self._log(f"已保存截图：{screenshot.width} x {screenshot.height} px。")
         else:
             self._log("已取消保存截图。")
 
     def _translate_latest_screenshot(self) -> None:
-        screenshot = self._state.latest_screenshot
+        screenshot, source_label = self._translation_source_screenshot()
         if screenshot is None:
             message = "还没有可翻译的截图，请先按 F1 截图。"
             self._set_status(message)
@@ -214,8 +226,12 @@ class ClientController:
             return
 
         self._translation_in_progress = True
-        self._set_status("正在翻译...")
-        self._log("正在翻译...")
+        message = (
+            f"正在翻译{source_label}："
+            f"{screenshot.width} x {screenshot.height} px。"
+        )
+        self._set_status(message)
+        self._log(message)
 
         def run_translation() -> TranslationResult:
             return self._translation_client.translate_image(
@@ -279,12 +295,13 @@ class ClientController:
 
         self._state.latest_translated_screenshot = translated_screenshot
         pinned_message = (
-            f"已贴出翻译截图："
+            "翻译完成：已更新当前贴图为译图，"
             f"{translated_screenshot.width} x {translated_screenshot.height} px。"
+            "单击贴图可切换原图/译图。"
         )
         self._set_status(pinned_message)
         self._log(pinned_message)
-        self._log("翻译请求完成。")
+        self._log("翻译请求完成：已更新贴图。")
         self._notify_state_changed()
 
     def _handle_translation_failure(self, exc: Exception) -> None:
@@ -306,9 +323,47 @@ class ClientController:
         if self._state_changed_sink is not None:
             self._state_changed_sink()
 
+    def _translation_source_screenshot(
+        self,
+    ) -> tuple[CapturedScreenshot | None, str]:
+        current_pin = self._current_pin_screenshot()
+        if current_pin is not None:
+            return current_pin, "当前贴图"
+        return self._state.latest_screenshot, "最近截图（原图）"
+
+    def _current_pin_screenshot(self) -> CapturedScreenshot | None:
+        windows = getattr(self._pin_manager, "windows", [])
+        if not windows:
+            return None
+
+        current = getattr(windows[-1], "current_screenshot", None)
+        if isinstance(current, CapturedScreenshot):
+            return current
+        return None
+
+    @classmethod
+    def _format_captured_message(
+        cls,
+        screenshot: CapturedScreenshot,
+        annotation_count: int,
+    ) -> str:
+        return (
+            f"截图完成：{screenshot.width} x {screenshot.height} px，"
+            f"{cls._format_annotation_summary(annotation_count)}。"
+        )
+
     @staticmethod
-    def _format_captured_message(screenshot: CapturedScreenshot) -> str:
-        return f"截图完成：{screenshot.width} x {screenshot.height} px。"
+    def _format_pin_message(screenshot: CapturedScreenshot) -> str:
+        return (
+            f"已贴出截图：{screenshot.width} x {screenshot.height} px。"
+            "滚轮可缩放，右键可复制/保存/重置/关闭。"
+        )
+
+    @staticmethod
+    def _format_annotation_summary(annotation_count: int) -> str:
+        if annotation_count <= 0:
+            return "不包含标注"
+        return f"包含 {annotation_count} 个标注"
 
     @staticmethod
     def _selection_region(selection: ScreenRegion | ScreenshotSelection) -> ScreenRegion:

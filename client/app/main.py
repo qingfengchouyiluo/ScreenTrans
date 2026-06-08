@@ -89,7 +89,7 @@ def run_app() -> int:
     if not app_icon.isNull():
         window.setWindowIcon(app_icon)
     translation_client = TranslationApiClient(config.backend_url)
-    pin_manager = PinManager()
+    pin_manager = PinManager(message_sink=window.record_system_message)
 
     def refresh_pinboard_status() -> None:
         window.update_pinboard_status(
