@@ -3,6 +3,7 @@ from __future__ import annotations
 import shutil
 import socket
 import subprocess
+import os
 from pathlib import Path
 
 
@@ -35,6 +36,44 @@ def test_start_all_dry_run_skips_backend_when_port_is_open():
     assert "DryRun: would start client" in result.stdout
 
 
+def test_start_all_dry_run_reuses_venv_from_another_git_worktree(tmp_path):
+    worktree_root = tmp_path / "ui worktree"
+    main_root = tmp_path / "main checkout"
+    script_path = worktree_root / "scripts" / "start-all.ps1"
+    main_python = main_root / ".venv" / "Scripts" / "python.exe"
+    fake_git = tmp_path / "bin" / "git.cmd"
+
+    script_path.parent.mkdir(parents=True)
+    script_path.write_text(SCRIPT.read_text(encoding="utf-8"), encoding="utf-8")
+    main_python.parent.mkdir(parents=True)
+    main_python.write_text("", encoding="utf-8")
+    fake_git.parent.mkdir(parents=True)
+    fake_git.write_text(
+        "\n".join(
+            [
+                "@echo off",
+                'if "%1"=="worktree" if "%2"=="list" if "%3"=="--porcelain" (',
+                f"echo worktree {main_root}",
+                "echo HEAD 0000000000000000000000000000000000000000",
+                "echo.",
+                f"echo worktree {worktree_root}",
+                "echo HEAD 1111111111111111111111111111111111111111",
+                "exit /b 0",
+                ")",
+                "exit /b 1",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    env = os.environ.copy()
+    env["PATH"] = f"{fake_git.parent}{os.pathsep}{env['PATH']}"
+    result = _run_start_all("-DryRun", script=script_path, cwd=worktree_root, env=env)
+
+    assert result.returncode == 0
+    assert f"DryRun: python={main_python}" in result.stdout
+
+
 def test_start_all_script_does_not_embed_api_keys():
     content = SCRIPT.read_text(encoding="utf-8")
 
@@ -44,7 +83,12 @@ def test_start_all_script_does_not_embed_api_keys():
     assert "sk-" not in content
 
 
-def _run_start_all(*args: str) -> subprocess.CompletedProcess[str]:
+def _run_start_all(
+    *args: str,
+    script: Path = SCRIPT,
+    cwd: Path = ROOT,
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
     powershell = shutil.which("powershell") or shutil.which("pwsh")
     assert powershell is not None
     return subprocess.run(
@@ -54,10 +98,11 @@ def _run_start_all(*args: str) -> subprocess.CompletedProcess[str]:
             "-ExecutionPolicy",
             "Bypass",
             "-File",
-            str(SCRIPT),
+            str(script),
             *args,
         ],
-        cwd=ROOT,
+        cwd=cwd,
+        env=env,
         check=False,
         capture_output=True,
         encoding="utf-8",

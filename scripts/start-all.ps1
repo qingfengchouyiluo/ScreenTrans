@@ -10,9 +10,42 @@ $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
 
-$Python = Join-Path $Root ".venv\Scripts\python.exe"
-if (-not (Test-Path $Python)) {
-    $Python = "python"
+function Resolve-ProjectPython {
+    param([string]$ProjectRoot)
+
+    $LocalPython = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
+    if (Test-Path $LocalPython) {
+        return $LocalPython
+    }
+
+    try {
+        $WorktreeLines = & git worktree list --porcelain 2>$null
+        foreach ($Line in $WorktreeLines) {
+            if (-not $Line.StartsWith("worktree ")) {
+                continue
+            }
+
+            $WorktreeRoot = $Line.Substring("worktree ".Length).Trim()
+            if (-not $WorktreeRoot) {
+                continue
+            }
+
+            $Candidate = Join-Path $WorktreeRoot ".venv\Scripts\python.exe"
+            if (Test-Path $Candidate) {
+                return $Candidate
+            }
+        }
+    }
+    catch {
+        # Fall back to PATH below when Git is unavailable or not a worktree.
+    }
+
+    return "python"
+}
+
+$Python = Resolve-ProjectPython -ProjectRoot $Root
+if ($DryRun) {
+    Write-Host "DryRun: python=$Python"
 }
 
 $BackendUrl = "http://{0}:{1}" -f $BackendHost, $BackendPort
