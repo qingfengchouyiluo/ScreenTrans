@@ -301,10 +301,17 @@ def test_right_click_undoes_latest_annotation_without_cancelling_selection():
                 button=Qt.MouseButton.RightButton,
             )
         )
+        context_event = QContextMenuEvent(
+            QContextMenuEvent.Reason.Mouse,
+            QPoint(80, 80),
+            QPoint(80, 80),
+        )
+        overlay.contextMenuEvent(context_event)
 
         assert overlay._annotations == []
         assert overlay._mode is SelectionMode.SELECTED
         assert cancelled == []
+        assert context_event.isAccepted()
 
         overlay.mousePressEvent(
             _mouse_button_event(

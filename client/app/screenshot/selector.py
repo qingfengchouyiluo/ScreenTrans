@@ -499,6 +499,7 @@ class SelectionOverlay(QWidget):
         self._annotations: list[ScreenshotAnnotation] = []
         self._annotation_start: QPoint | None = None
         self._annotation_points: list[QPoint] = []
+        self._ignore_next_context_menu = False
 
         self.setGeometry(self._virtual_geometry)
         self.setWindowTitle("Select screenshot region")
@@ -524,6 +525,7 @@ class SelectionOverlay(QWidget):
         if event.button() == Qt.MouseButton.RightButton:
             event.accept()
             if self._undo_last_annotation():
+                self._ignore_next_context_menu = True
                 return
             self._cancel()
             return
@@ -697,6 +699,9 @@ class SelectionOverlay(QWidget):
 
     def contextMenuEvent(self, event) -> None:
         event.accept()
+        if self._ignore_next_context_menu:
+            self._ignore_next_context_menu = False
+            return
         if self._undo_last_annotation():
             return
         self._cancel()
@@ -749,6 +754,7 @@ class SelectionOverlay(QWidget):
         self._annotations.clear()
         self._annotation_start = None
         self._annotation_points = []
+        self._ignore_next_context_menu = False
         self._mode = SelectionMode.DRAGGING
         self.setCursor(Qt.CursorShape.CrossCursor)
 
@@ -765,6 +771,7 @@ class SelectionOverlay(QWidget):
         self._annotations.clear()
         self._annotation_start = None
         self._annotation_points = []
+        self._ignore_next_context_menu = False
         if cursor_pos is not None:
             self._update_cursor_for_position(cursor_pos)
         else:
