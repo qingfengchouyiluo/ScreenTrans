@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from pathlib import Path
-
 from client.app.controller import ClientController
 from client.app.hotkeys import HotkeyAction
 from client.app.screenshot.capture import CapturedScreenshot, ScreenRegion
@@ -50,12 +48,15 @@ class FakePinManager:
         self.pinned_alternates.append(alternate_screenshot)
 
 
-class FakePreviewManager:
+class FakeClipboard:
     def __init__(self) -> None:
-        self.previewed_screenshots: list[CapturedScreenshot] = []
+        self.copied_screenshots: list[CapturedScreenshot] = []
+        self.error: Exception | None = None
 
-    def show(self, screenshot: CapturedScreenshot) -> None:
-        self.previewed_screenshots.append(screenshot)
+    def copy(self, screenshot: CapturedScreenshot) -> None:
+        if self.error is not None:
+            raise self.error
+        self.copied_screenshots.append(screenshot)
 
 
 class FakeTranslationRenderer:
@@ -153,7 +154,6 @@ def create_controller(
     session: FakeSelectionSession | None = None,
     capture: FakeCapture | None = None,
     pin_manager: FakePinManager | None = None,
-    preview_manager: FakePreviewManager | None = None,
     translation_client: FakeTranslationClient | None = None,
     translation_renderer: FakeTranslationRenderer | None = None,
     translation_task_runner: QueuedTranslationTaskRunner
@@ -163,7 +163,7 @@ def create_controller(
     client_version: str = "0.1.0",
     translation_result_sink: Callable[[TranslationResult], None] | None = None,
     state_changed_sink: Callable[[], None] | None = None,
-    screenshot_save_path: Path | None = None,
+    clipboard: FakeClipboard | None = None,
 ) -> ClientController:
     return ClientController(
         state=state,
@@ -172,7 +172,6 @@ def create_controller(
         selection_factory=lambda: session or FakeSelectionSession(),
         screen_capture=capture or FakeCapture(),
         pin_manager=pin_manager or FakePinManager(),
-        preview_manager=preview_manager or FakePreviewManager(),
         translation_client=translation_client or FakeTranslationClient(),
         translation_renderer=translation_renderer or FakeTranslationRenderer(),
         translation_task_runner=translation_task_runner
@@ -181,7 +180,7 @@ def create_controller(
         client_version=client_version,
         translation_result_sink=translation_result_sink,
         state_changed_sink=state_changed_sink,
-        screenshot_save_path=screenshot_save_path,
+        clipboard=clipboard or FakeClipboard(),
     )
 
 
@@ -191,14 +190,16 @@ def test_capture_hotkey_starts_selection_and_stores_screenshot():
     statuses: list[str] = []
     session = FakeSelectionSession()
     capture = FakeCapture()
-    preview_manager = FakePreviewManager()
+    pin_manager = FakePinManager()
+    clipboard = FakeClipboard()
     controller = create_controller(
         state=state,
         messages=messages,
         statuses=statuses,
         session=session,
         capture=capture,
-        preview_manager=preview_manager,
+        pin_manager=pin_manager,
+        clipboard=clipboard,
     )
 
     controller.handle_hotkey_action(HotkeyAction.CAPTURE)
@@ -209,12 +210,11 @@ def test_capture_hotkey_starts_selection_and_stores_screenshot():
     assert state.latest_screenshot is not None
     assert state.latest_screenshot.width == 300
     assert state.latest_screenshot.height == 120
-    assert preview_manager.previewed_screenshots == [state.latest_screenshot]
+    assert state.latest_screenshot_path is None
+    assert clipboard.copied_screenshots == [state.latest_screenshot]
+    assert pin_manager.pinned_screenshots == []
     assert statuses[-1] == "截图完成：300 x 120 px。"
-    assert messages[-2:] == [
-        "截图完成：300 x 120 px。",
-        "已显示截图预览。按 F2 贴图，或按 Esc 关闭预览。",
-    ]
+    assert messages[-1] == "已复制截图到剪贴板。按 F2 贴图，或按 F3 翻译。"
 
 
 def test_capture_hotkey_notifies_state_changed_after_screenshot():
@@ -235,36 +235,17 @@ def test_capture_hotkey_notifies_state_changed_after_screenshot():
     assert notifications == ["changed"]
 
 
-def test_capture_hotkey_saves_latest_screenshot_to_configured_path(tmp_path):
+def test_capture_hotkey_keeps_screenshot_when_clipboard_copy_fails():
     state = ClientState()
     messages: list[str] = []
     session = FakeSelectionSession()
-    screenshot_path = tmp_path / "latest-screenshot.png"
+    clipboard = FakeClipboard()
+    clipboard.error = RuntimeError("clipboard unavailable")
     controller = create_controller(
         state=state,
         messages=messages,
         session=session,
-        screenshot_save_path=screenshot_path,
-    )
-
-    controller.handle_hotkey_action(HotkeyAction.CAPTURE)
-    session.on_selected(ScreenRegion(x=10, y=20, width=300, height=120))
-
-    assert screenshot_path.read_bytes() == b"png"
-    assert state.latest_screenshot_path == screenshot_path
-
-
-def test_capture_hotkey_keeps_screenshot_when_local_save_fails(tmp_path):
-    state = ClientState()
-    messages: list[str] = []
-    session = FakeSelectionSession()
-    invalid_screenshot_path = tmp_path / "blocked"
-    invalid_screenshot_path.mkdir()
-    controller = create_controller(
-        state=state,
-        messages=messages,
-        session=session,
-        screenshot_save_path=invalid_screenshot_path,
+        clipboard=clipboard,
     )
 
     controller.handle_hotkey_action(HotkeyAction.CAPTURE)
@@ -272,6 +253,8 @@ def test_capture_hotkey_keeps_screenshot_when_local_save_fails(tmp_path):
 
     assert state.latest_screenshot is not None
     assert state.latest_screenshot_path is None
+    assert clipboard.copied_screenshots == []
+    assert messages[-1] == "复制截图到剪贴板失败：clipboard unavailable"
 
 
 def test_capture_cancel_logs_without_screenshot():

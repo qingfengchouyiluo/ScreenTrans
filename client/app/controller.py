@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from pathlib import Path
 from typing import Protocol
 
 from client.app.hotkeys import HotkeyAction, describe_hotkey_action
@@ -32,8 +31,8 @@ class ScreenshotPinManager(Protocol):
     ) -> object: ...
 
 
-class ScreenshotPreviewManager(Protocol):
-    def show(self, screenshot: CapturedScreenshot) -> object: ...
+class ScreenshotClipboard(Protocol):
+    def copy(self, screenshot: CapturedScreenshot) -> None: ...
 
 
 class ClientController:
@@ -45,7 +44,7 @@ class ClientController:
         selection_factory: Callable[[], ManualSelectionSession],
         screen_capture: ScreenCapture,
         pin_manager: ScreenshotPinManager,
-        preview_manager: ScreenshotPreviewManager,
+        clipboard: ScreenshotClipboard,
         translation_client: ScreenshotTranslationClient,
         translation_renderer: TranslationRenderer,
         translation_task_runner: TranslationTaskRunner,
@@ -53,7 +52,6 @@ class ClientController:
         client_version: str,
         translation_result_sink: Callable[[TranslationResult], None] | None = None,
         state_changed_sink: Callable[[], None] | None = None,
-        screenshot_save_path: Path | None = None,
     ) -> None:
         self._state = state
         self._message_sink = message_sink
@@ -61,7 +59,7 @@ class ClientController:
         self._selection_factory = selection_factory
         self._screen_capture = screen_capture
         self._pin_manager = pin_manager
-        self._preview_manager = preview_manager
+        self._clipboard = clipboard
         self._translation_client = translation_client
         self._translation_renderer = translation_renderer
         self._translation_task_runner = translation_task_runner
@@ -69,7 +67,6 @@ class ClientController:
         self._client_version = client_version
         self._translation_result_sink = translation_result_sink
         self._state_changed_sink = state_changed_sink
-        self._screenshot_save_path = screenshot_save_path
         self._active_selection: ManualSelectionSession | None = None
         self._translation_in_progress = False
 
@@ -110,19 +107,12 @@ class ClientController:
             return
 
         self._state.latest_screenshot = screenshot
-        try:
-            self._state.latest_screenshot_path = self._save_latest_screenshot(
-                screenshot
-            )
-        except OSError as exc:
-            logger.exception("Unable to save latest screenshot")
-            self._state.latest_screenshot_path = None
-            self._log(f"保存最近截图失败：{exc}")
+        self._state.latest_screenshot_path = None
         self._clear_active_selection()
         message = self._format_captured_message(screenshot)
         self._set_status(message)
         self._log(message)
-        self._show_capture_preview(screenshot)
+        self._copy_capture_to_clipboard(screenshot)
         self._notify_state_changed()
 
     def _cancel_capture_selection(self) -> None:
@@ -151,15 +141,15 @@ class ClientController:
         self._log(message)
         self._notify_state_changed()
 
-    def _show_capture_preview(self, screenshot: CapturedScreenshot) -> None:
+    def _copy_capture_to_clipboard(self, screenshot: CapturedScreenshot) -> None:
         try:
-            self._preview_manager.show(screenshot)
+            self._clipboard.copy(screenshot)
         except Exception as exc:
-            logger.exception("Screenshot preview failed")
-            self._log(f"截图预览失败：{exc}")
+            logger.exception("Screenshot clipboard copy failed")
+            self._log(f"复制截图到剪贴板失败：{exc}")
             return
 
-        self._log("已显示截图预览。按 F2 贴图，或按 Esc 关闭预览。")
+        self._log("已复制截图到剪贴板。按 F2 贴图，或按 F3 翻译。")
 
     def _translate_latest_screenshot(self) -> None:
         screenshot = self._state.latest_screenshot
@@ -257,14 +247,6 @@ class ClientController:
 
     def _clear_active_selection(self) -> None:
         self._active_selection = None
-
-    def _save_latest_screenshot(self, screenshot: CapturedScreenshot) -> Path | None:
-        if self._screenshot_save_path is None:
-            return None
-
-        self._screenshot_save_path.parent.mkdir(parents=True, exist_ok=True)
-        self._screenshot_save_path.write_bytes(screenshot.png_bytes)
-        return self._screenshot_save_path
 
     def _set_status(self, message: str) -> None:
         self._status_sink(message)

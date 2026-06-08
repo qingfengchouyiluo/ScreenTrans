@@ -17,8 +17,8 @@ from client.app.hotkeys import (
     HotkeyRegistry,
 )
 from client.app.pinboard.pin_manager import PinManager
-from client.app.pinboard.preview_manager import PreviewManager
 from client.app.screenshot.capture import MssScreenCapture
+from client.app.screenshot.clipboard import QtScreenshotClipboard
 from client.app.screenshot.selector import QtManualSelectionSession
 from client.app.single_instance import SingleInstanceLock
 from client.app.state import ClientState
@@ -120,7 +120,7 @@ def run_app() -> int:
         selection_factory=QtManualSelectionSession,
         screen_capture=MssScreenCapture(),
         pin_manager=pin_manager,
-        preview_manager=PreviewManager(),
+        clipboard=QtScreenshotClipboard(),
         translation_client=translation_client,
         translation_renderer=TranslationOverlayRenderer(),
         translation_task_runner=QtTranslationTaskRunner(),
@@ -128,7 +128,6 @@ def run_app() -> int:
         client_version=config.app_version,
         translation_result_sink=handle_translation_result,
         state_changed_sink=refresh_pinboard_status,
-        screenshot_save_path=config.settings_path.with_name("latest-screenshot.png"),
     )
 
     def handle_target_language_changed(target_language: str) -> None:
