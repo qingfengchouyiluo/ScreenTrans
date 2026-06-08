@@ -1,10 +1,15 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QRect, QSize
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QSize, Qt
+from PySide6.QtGui import QContextMenuEvent, QImage, QKeyEvent, QMouseEvent
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
+from client.app.screenshot.capture import ScreenRegion
 from client.app.screenshot.selector import (
     SelectionOverlay,
+    WindowSuggestionCandidate,
+    choose_window_region_at_point,
     calculate_mask_rects,
     place_size_label_rect,
     place_toolbar_rect,
@@ -94,3 +99,621 @@ def test_toolbar_gap_is_detected_without_becoming_a_button_click():
     finally:
         overlay.close()
         app.processEvents()
+
+
+def test_choose_window_region_at_point_prefers_smallest_containing_candidate():
+    region = choose_window_region_at_point(
+        point=QPoint(70, 80),
+        candidates=[
+            WindowSuggestionCandidate(
+                native_id=1,
+                region=ScreenRegion(x=0, y=0, width=300, height=240),
+                visible=True,
+                iconic=False,
+                tool_window=False,
+                process_id=101,
+                class_name="Chrome_WidgetWin_1",
+                title="Chrome",
+                root_native_id=1,
+            ),
+            WindowSuggestionCandidate(
+                native_id=2,
+                region=ScreenRegion(x=50, y=60, width=120, height=90),
+                visible=True,
+                iconic=False,
+                tool_window=False,
+                process_id=102,
+                class_name="Notepad",
+                title="Notepad",
+                root_native_id=1,
+            ),
+        ],
+        bounds=QRect(0, 0, 400, 300),
+        ignored_native_ids=set(),
+        ignored_process_ids=set(),
+    )
+
+    assert region == ScreenRegion(x=50, y=60, width=120, height=90)
+
+
+def test_choose_window_region_at_point_does_not_pick_smaller_window_behind_topmost():
+    region = choose_window_region_at_point(
+        point=QPoint(70, 80),
+        candidates=[
+            WindowSuggestionCandidate(
+                native_id=1,
+                region=ScreenRegion(x=0, y=0, width=300, height=240),
+                visible=True,
+                iconic=False,
+                tool_window=False,
+                process_id=101,
+                class_name="Chrome_WidgetWin_1",
+                title="Chrome",
+                root_native_id=1,
+            ),
+            WindowSuggestionCandidate(
+                native_id=2,
+                region=ScreenRegion(x=50, y=60, width=120, height=90),
+                visible=True,
+                iconic=False,
+                tool_window=False,
+                process_id=102,
+                class_name="Notepad",
+                title="Notepad",
+                root_native_id=2,
+            ),
+        ],
+        bounds=QRect(0, 0, 400, 300),
+        ignored_native_ids=set(),
+        ignored_process_ids=set(),
+    )
+
+    assert region == ScreenRegion(x=0, y=0, width=300, height=240)
+
+
+def test_choose_window_region_at_point_allows_empty_title_child_candidates():
+    region = choose_window_region_at_point(
+        point=QPoint(80, 90),
+        candidates=[
+            WindowSuggestionCandidate(
+                native_id=1,
+                region=ScreenRegion(x=0, y=0, width=300, height=240),
+                visible=True,
+                iconic=False,
+                tool_window=False,
+                process_id=101,
+                class_name="Chrome_WidgetWin_1",
+                title="Chrome",
+                root_native_id=1,
+            ),
+            WindowSuggestionCandidate(
+                native_id=3,
+                region=ScreenRegion(x=40, y=50, width=180, height=130),
+                visible=True,
+                iconic=False,
+                tool_window=False,
+                process_id=101,
+                class_name="Chrome_RenderWidgetHostHWND",
+                title="",
+                root_native_id=1,
+                title_required=False,
+            ),
+        ],
+        bounds=QRect(0, 0, 400, 300),
+        ignored_native_ids=set(),
+        ignored_process_ids=set(),
+    )
+
+    assert region == ScreenRegion(x=40, y=50, width=180, height=130)
+
+
+def test_choose_window_region_at_point_ignores_children_when_root_is_not_captureable():
+    region = choose_window_region_at_point(
+        point=QPoint(80, 90),
+        candidates=[
+            WindowSuggestionCandidate(
+                native_id=1,
+                region=ScreenRegion(x=0, y=0, width=300, height=240),
+                visible=True,
+                iconic=False,
+                tool_window=False,
+                process_id=101,
+                class_name="TransparentOverlay",
+                title="",
+                root_native_id=1,
+            ),
+            WindowSuggestionCandidate(
+                native_id=3,
+                region=ScreenRegion(x=40, y=50, width=180, height=130),
+                visible=True,
+                iconic=False,
+                tool_window=False,
+                process_id=101,
+                class_name="ChildOverlay",
+                title="",
+                root_native_id=1,
+                title_required=False,
+            ),
+            WindowSuggestionCandidate(
+                native_id=4,
+                region=ScreenRegion(x=50, y=60, width=170, height=120),
+                visible=True,
+                iconic=False,
+                tool_window=False,
+                process_id=102,
+                class_name="Chrome_WidgetWin_1",
+                title="Chrome",
+                root_native_id=4,
+            ),
+        ],
+        bounds=QRect(0, 0, 400, 300),
+        ignored_native_ids=set(),
+        ignored_process_ids=set(),
+    )
+
+    assert region == ScreenRegion(x=50, y=60, width=170, height=120)
+
+
+def test_overlay_hover_can_shrink_suggestion_when_pointer_moves_to_smaller_region():
+    app = QApplication.instance() or QApplication([])
+    provider = SequenceSuggestionProvider(
+        [
+            ScreenRegion(x=0, y=0, width=300, height=220),
+            ScreenRegion(x=50, y=60, width=120, height=90),
+        ]
+    )
+    overlay = SelectionOverlay(
+        QRect(0, 0, 360, 260),
+        suggestion_provider=provider,
+    )
+
+    try:
+        overlay.mouseMoveEvent(
+            _mouse_move_event(local=QPoint(20, 20), global_pos=QPoint(20, 20))
+        )
+        assert overlay._suggested_rect == QRect(0, 0, 300, 220)
+
+        overlay.mouseMoveEvent(
+            _mouse_move_event(local=QPoint(70, 80), global_pos=QPoint(70, 80))
+        )
+        assert overlay._suggested_rect == QRect(50, 60, 120, 90)
+    finally:
+        overlay.close()
+        app.processEvents()
+
+
+def test_choose_window_region_at_point_ignores_overlay_and_non_capture_windows():
+    region = choose_window_region_at_point(
+        point=QPoint(70, 80),
+        candidates=[
+            WindowSuggestionCandidate(
+                native_id=10,
+                region=ScreenRegion(x=0, y=0, width=400, height=300),
+                visible=True,
+                iconic=False,
+                tool_window=False,
+                process_id=1000,
+                class_name="ScreenTransOverlay",
+                title="Select screenshot region",
+            ),
+            WindowSuggestionCandidate(
+                native_id=11,
+                region=ScreenRegion(x=40, y=50, width=120, height=90),
+                visible=False,
+                iconic=False,
+                tool_window=False,
+                process_id=101,
+                class_name="HiddenWindow",
+                title="Hidden",
+            ),
+            WindowSuggestionCandidate(
+                native_id=12,
+                region=ScreenRegion(x=45, y=55, width=120, height=90),
+                visible=True,
+                iconic=True,
+                tool_window=False,
+                process_id=102,
+                class_name="MinimizedWindow",
+                title="Minimized",
+            ),
+            WindowSuggestionCandidate(
+                native_id=13,
+                region=ScreenRegion(x=50, y=60, width=120, height=90),
+                visible=True,
+                iconic=False,
+                tool_window=True,
+                process_id=103,
+                class_name="ToolWindow",
+                title="Tool",
+            ),
+            WindowSuggestionCandidate(
+                native_id=14,
+                region=ScreenRegion(x=60, y=70, width=120, height=90),
+                visible=True,
+                iconic=False,
+                tool_window=False,
+                process_id=104,
+                class_name="TargetWindow",
+                title="Target",
+            ),
+        ],
+        bounds=QRect(0, 0, 400, 300),
+        ignored_native_ids={10},
+        ignored_process_ids=set(),
+    )
+
+    assert region == ScreenRegion(x=60, y=70, width=120, height=90)
+
+
+def test_choose_window_region_at_point_clamps_candidate_to_overlay_bounds():
+    region = choose_window_region_at_point(
+        point=QPoint(10, 20),
+        candidates=[
+            WindowSuggestionCandidate(
+                native_id=1,
+                region=ScreenRegion(x=-20, y=10, width=160, height=120),
+                visible=True,
+                iconic=False,
+                tool_window=False,
+                process_id=101,
+                class_name="Chrome_WidgetWin_1",
+                title="Chrome",
+            ),
+        ],
+        bounds=QRect(0, 0, 100, 100),
+        ignored_native_ids=set(),
+        ignored_process_ids=set(),
+    )
+
+    assert region == ScreenRegion(x=0, y=10, width=100, height=90)
+
+
+def test_choose_window_region_at_point_ignores_current_process_and_shell_windows():
+    region = choose_window_region_at_point(
+        point=QPoint(70, 80),
+        candidates=[
+            WindowSuggestionCandidate(
+                native_id=1,
+                region=ScreenRegion(x=0, y=0, width=400, height=300),
+                visible=True,
+                iconic=False,
+                tool_window=False,
+                process_id=999,
+                class_name="Qt5152QWindowIcon",
+                title="Select screenshot region",
+            ),
+            WindowSuggestionCandidate(
+                native_id=2,
+                region=ScreenRegion(x=0, y=0, width=400, height=300),
+                visible=True,
+                iconic=False,
+                tool_window=False,
+                process_id=4,
+                class_name="Progman",
+                title="Program Manager",
+            ),
+            WindowSuggestionCandidate(
+                native_id=3,
+                region=ScreenRegion(x=5, y=10, width=390, height=280),
+                visible=True,
+                iconic=False,
+                tool_window=False,
+                process_id=201,
+                class_name="TransparentOverlay",
+                title="",
+            ),
+            WindowSuggestionCandidate(
+                native_id=4,
+                region=ScreenRegion(x=30, y=40, width=160, height=120),
+                visible=True,
+                iconic=False,
+                tool_window=False,
+                process_id=200,
+                class_name="Chrome_WidgetWin_1",
+                title="Chrome",
+            ),
+        ],
+        bounds=QRect(0, 0, 400, 300),
+        ignored_native_ids=set(),
+        ignored_process_ids={999},
+    )
+
+    assert region == ScreenRegion(x=30, y=40, width=160, height=120)
+
+
+def test_overlay_hover_sets_suggested_selection_from_provider():
+    app = QApplication.instance() or QApplication([])
+    provider = FakeSuggestionProvider(ScreenRegion(x=20, y=30, width=100, height=80))
+    overlay = SelectionOverlay(
+        QRect(0, 0, 240, 180),
+        suggestion_provider=provider,
+    )
+
+    try:
+        overlay.mouseMoveEvent(
+            _mouse_move_event(local=QPoint(25, 35), global_pos=QPoint(25, 35))
+        )
+
+        assert provider.calls == [(QPoint(25, 35), int(overlay.winId()))]
+        assert overlay._suggested_rect == QRect(20, 30, 100, 80)
+        assert overlay._selection_rect() is None
+    finally:
+        overlay.close()
+        app.processEvents()
+
+
+def test_manual_drag_overrides_hover_suggestion():
+    app = QApplication.instance() or QApplication([])
+    provider = FakeSuggestionProvider(ScreenRegion(x=20, y=30, width=100, height=80))
+    overlay = SelectionOverlay(
+        QRect(0, 0, 240, 180),
+        suggestion_provider=provider,
+    )
+
+    try:
+        overlay.mouseMoveEvent(
+            _mouse_move_event(local=QPoint(25, 35), global_pos=QPoint(25, 35))
+        )
+        overlay.mousePressEvent(
+            _mouse_button_event(QEvent.Type.MouseButtonPress, QPoint(5, 5))
+        )
+        overlay.mouseMoveEvent(
+            _mouse_move_event(local=QPoint(60, 45), global_pos=QPoint(60, 45))
+        )
+        overlay.mouseReleaseEvent(
+            _mouse_button_event(QEvent.Type.MouseButtonRelease, QPoint(60, 45))
+        )
+
+        assert overlay._suggested_rect is None
+        assert overlay._selection_rect() == QRect(5, 5, 55, 40)
+    finally:
+        overlay.close()
+        app.processEvents()
+
+
+def test_enter_confirms_suggested_selection():
+    app = QApplication.instance() or QApplication([])
+    provider = FakeSuggestionProvider(ScreenRegion(x=20, y=30, width=100, height=80))
+    overlay = SelectionOverlay(
+        QRect(0, 0, 240, 180),
+        suggestion_provider=provider,
+    )
+    selected: list[ScreenRegion] = []
+    overlay.region_selected.connect(selected.append)
+
+    try:
+        overlay.mouseMoveEvent(
+            _mouse_move_event(local=QPoint(25, 35), global_pos=QPoint(25, 35))
+        )
+        overlay.keyPressEvent(
+            QKeyEvent(
+                QEvent.Type.KeyPress,
+                Qt.Key.Key_Return,
+                Qt.KeyboardModifier.NoModifier,
+            )
+        )
+        QTest.qWait(120)
+
+        assert selected == [ScreenRegion(x=20, y=30, width=100, height=80)]
+    finally:
+        overlay.close()
+        app.processEvents()
+
+
+def test_single_click_inside_suggestion_confirms_selection():
+    app = QApplication.instance() or QApplication([])
+    provider = FakeSuggestionProvider(ScreenRegion(x=20, y=30, width=100, height=80))
+    overlay = SelectionOverlay(
+        QRect(0, 0, 240, 180),
+        suggestion_provider=provider,
+    )
+    selected: list[ScreenRegion] = []
+    overlay.region_selected.connect(selected.append)
+
+    try:
+        overlay.mouseMoveEvent(
+            _mouse_move_event(local=QPoint(25, 35), global_pos=QPoint(25, 35))
+        )
+        overlay.mousePressEvent(
+            _mouse_button_event(QEvent.Type.MouseButtonPress, QPoint(50, 60))
+        )
+        overlay.mouseReleaseEvent(
+            _mouse_button_event(QEvent.Type.MouseButtonRelease, QPoint(50, 60))
+        )
+        QTest.qWait(120)
+
+        assert selected == [ScreenRegion(x=20, y=30, width=100, height=80)]
+    finally:
+        overlay.close()
+        app.processEvents()
+
+
+def test_suggestion_interior_is_not_fully_transparent_for_window_hit_testing():
+    app = QApplication.instance() or QApplication([])
+    overlay = SelectionOverlay(
+        QRect(0, 0, 240, 180),
+        suggestion_provider=FakeSuggestionProvider(None),
+    )
+
+    try:
+        overlay._suggested_rect = QRect(20, 30, 100, 80)
+        image = QImage(240, 180, QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(Qt.GlobalColor.transparent)
+
+        overlay.render(image)
+
+        center_color = image.pixelColor(QPoint(50, 60))
+        assert 0 < center_color.alpha() <= 3
+    finally:
+        overlay.close()
+        app.processEvents()
+
+
+def test_drag_from_suggestion_area_still_creates_manual_selection():
+    app = QApplication.instance() or QApplication([])
+    provider = FakeSuggestionProvider(ScreenRegion(x=20, y=30, width=100, height=80))
+    overlay = SelectionOverlay(
+        QRect(0, 0, 240, 180),
+        suggestion_provider=provider,
+    )
+    selected: list[ScreenRegion] = []
+    overlay.region_selected.connect(selected.append)
+
+    try:
+        overlay.mouseMoveEvent(
+            _mouse_move_event(local=QPoint(25, 35), global_pos=QPoint(25, 35))
+        )
+        overlay.mousePressEvent(
+            _mouse_button_event(QEvent.Type.MouseButtonPress, QPoint(50, 60))
+        )
+        overlay.mouseMoveEvent(
+            _mouse_move_event(local=QPoint(110, 130), global_pos=QPoint(110, 130))
+        )
+        overlay.mouseReleaseEvent(
+            _mouse_button_event(QEvent.Type.MouseButtonRelease, QPoint(110, 130))
+        )
+
+        assert selected == []
+        assert overlay._suggested_rect is None
+        assert overlay._selection_rect() == QRect(50, 60, 60, 70)
+    finally:
+        overlay.close()
+        app.processEvents()
+
+
+def test_escape_cancels_when_suggestion_is_visible():
+    app = QApplication.instance() or QApplication([])
+    provider = FakeSuggestionProvider(ScreenRegion(x=20, y=30, width=100, height=80))
+    overlay = SelectionOverlay(
+        QRect(0, 0, 240, 180),
+        suggestion_provider=provider,
+    )
+    cancelled: list[bool] = []
+    overlay.selection_cancelled.connect(lambda: cancelled.append(True))
+
+    try:
+        overlay.mouseMoveEvent(
+            _mouse_move_event(local=QPoint(25, 35), global_pos=QPoint(25, 35))
+        )
+        overlay.keyPressEvent(
+            QKeyEvent(
+                QEvent.Type.KeyPress,
+                Qt.Key.Key_Escape,
+                Qt.KeyboardModifier.NoModifier,
+            )
+        )
+
+        assert cancelled == [True]
+    finally:
+        overlay.close()
+        app.processEvents()
+
+
+def test_right_click_cancels_when_suggestion_is_visible():
+    app = QApplication.instance() or QApplication([])
+    provider = FakeSuggestionProvider(ScreenRegion(x=20, y=30, width=100, height=80))
+    overlay = SelectionOverlay(
+        QRect(0, 0, 240, 180),
+        suggestion_provider=provider,
+    )
+    cancelled: list[bool] = []
+    overlay.selection_cancelled.connect(lambda: cancelled.append(True))
+
+    try:
+        overlay.mouseMoveEvent(
+            _mouse_move_event(local=QPoint(25, 35), global_pos=QPoint(25, 35))
+        )
+        overlay.mousePressEvent(
+            _mouse_button_event(
+                QEvent.Type.MouseButtonPress,
+                QPoint(50, 60),
+                button=Qt.MouseButton.RightButton,
+            )
+        )
+
+        assert cancelled == [True]
+    finally:
+        overlay.close()
+        app.processEvents()
+
+
+def test_context_menu_event_cancels_without_opening_native_menu():
+    app = QApplication.instance() or QApplication([])
+    provider = FakeSuggestionProvider(ScreenRegion(x=20, y=30, width=100, height=80))
+    overlay = SelectionOverlay(
+        QRect(0, 0, 240, 180),
+        suggestion_provider=provider,
+    )
+    cancelled: list[bool] = []
+    overlay.selection_cancelled.connect(lambda: cancelled.append(True))
+
+    try:
+        overlay.mouseMoveEvent(
+            _mouse_move_event(local=QPoint(25, 35), global_pos=QPoint(25, 35))
+        )
+        event = QContextMenuEvent(
+            QContextMenuEvent.Reason.Mouse,
+            QPoint(50, 60),
+            QPoint(50, 60),
+        )
+        overlay.contextMenuEvent(event)
+
+        assert cancelled == [True]
+        assert event.isAccepted()
+    finally:
+        overlay.close()
+        app.processEvents()
+
+
+class FakeSuggestionProvider:
+    def __init__(self, region: ScreenRegion | None) -> None:
+        self.region = region
+        self.calls: list[tuple[QPoint, int | None]] = []
+
+    def suggest_region(
+        self,
+        global_pos: QPoint,
+        ignored_native_window_id: int | None = None,
+    ) -> ScreenRegion | None:
+        self.calls.append((QPoint(global_pos), ignored_native_window_id))
+        return self.region
+
+
+class SequenceSuggestionProvider:
+    def __init__(self, regions: list[ScreenRegion | None]) -> None:
+        self.regions = list(regions)
+
+    def suggest_region(
+        self,
+        global_pos: QPoint,
+        ignored_native_window_id: int | None = None,
+    ) -> ScreenRegion | None:
+        if not self.regions:
+            return None
+        return self.regions.pop(0)
+
+
+def _mouse_move_event(local: QPoint, global_pos: QPoint) -> QMouseEvent:
+    return QMouseEvent(
+        QEvent.Type.MouseMove,
+        QPointF(local),
+        QPointF(global_pos),
+        Qt.MouseButton.NoButton,
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+
+
+def _mouse_button_event(
+    event_type: QEvent.Type,
+    local: QPoint,
+    button: Qt.MouseButton = Qt.MouseButton.LeftButton,
+) -> QMouseEvent:
+    return QMouseEvent(
+        event_type,
+        QPointF(local),
+        QPointF(local),
+        button,
+        button,
+        Qt.KeyboardModifier.NoModifier,
+    )

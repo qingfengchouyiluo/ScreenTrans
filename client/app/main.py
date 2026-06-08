@@ -128,6 +128,7 @@ def run_app() -> int:
         client_version=config.app_version,
         translation_result_sink=handle_translation_result,
         state_changed_sink=refresh_pinboard_status,
+        screenshot_save_path=config.settings_path.with_name("latest-screenshot.png"),
     )
 
     def handle_target_language_changed(target_language: str) -> None:

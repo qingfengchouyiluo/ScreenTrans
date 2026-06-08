@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 
 from client.app.controller import ClientController
 from client.app.hotkeys import HotkeyAction
@@ -162,6 +163,7 @@ def create_controller(
     client_version: str = "0.1.0",
     translation_result_sink: Callable[[TranslationResult], None] | None = None,
     state_changed_sink: Callable[[], None] | None = None,
+    screenshot_save_path: Path | None = None,
 ) -> ClientController:
     return ClientController(
         state=state,
@@ -179,6 +181,7 @@ def create_controller(
         client_version=client_version,
         translation_result_sink=translation_result_sink,
         state_changed_sink=state_changed_sink,
+        screenshot_save_path=screenshot_save_path,
     )
 
 
@@ -230,6 +233,45 @@ def test_capture_hotkey_notifies_state_changed_after_screenshot():
     session.on_selected(ScreenRegion(x=10, y=20, width=300, height=120))
 
     assert notifications == ["changed"]
+
+
+def test_capture_hotkey_saves_latest_screenshot_to_configured_path(tmp_path):
+    state = ClientState()
+    messages: list[str] = []
+    session = FakeSelectionSession()
+    screenshot_path = tmp_path / "latest-screenshot.png"
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        session=session,
+        screenshot_save_path=screenshot_path,
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.CAPTURE)
+    session.on_selected(ScreenRegion(x=10, y=20, width=300, height=120))
+
+    assert screenshot_path.read_bytes() == b"png"
+    assert state.latest_screenshot_path == screenshot_path
+
+
+def test_capture_hotkey_keeps_screenshot_when_local_save_fails(tmp_path):
+    state = ClientState()
+    messages: list[str] = []
+    session = FakeSelectionSession()
+    invalid_screenshot_path = tmp_path / "blocked"
+    invalid_screenshot_path.mkdir()
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        session=session,
+        screenshot_save_path=invalid_screenshot_path,
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.CAPTURE)
+    session.on_selected(ScreenRegion(x=10, y=20, width=300, height=120))
+
+    assert state.latest_screenshot is not None
+    assert state.latest_screenshot_path is None
 
 
 def test_capture_cancel_logs_without_screenshot():

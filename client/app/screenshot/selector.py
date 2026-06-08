@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from enum import Enum
+import os
+import sys
+from typing import Protocol
 
 from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
@@ -19,6 +23,7 @@ from client.app.screenshot.capture import ScreenRegion, normalize_region
 
 
 MASK_COLOR = QColor(0, 0, 0, 112)
+INPUT_CAPTURE_COLOR = QColor(255, 255, 255, 1)
 ACCENT_COLOR = QColor(6, 201, 131)
 TOOLBAR_BACKGROUND = QColor(248, 248, 248, 246)
 TOOLBAR_BORDER = QColor(210, 214, 218)
@@ -30,6 +35,16 @@ HANDLE_SIZE = 9
 TOOLBAR_BUTTON_SIZE = 34
 TOOLBAR_HEIGHT = 48
 TOOLBAR_MARGIN = 12
+SUGGESTION_DRAG_THRESHOLD = 4
+SUGGESTION_MIN_CHILD_WIDTH = 48
+SUGGESTION_MIN_CHILD_HEIGHT = 32
+IGNORED_WINDOW_CLASSES = {
+    "Progman",
+    "WorkerW",
+    "Shell_TrayWnd",
+    "NotifyIconOverflowWindow",
+    "Windows.UI.Core.CoreWindow",
+}
 
 
 class SelectionMode(Enum):
@@ -49,6 +64,298 @@ class ResizeHandle(Enum):
     BOTTOM = "bottom"
     BOTTOM_LEFT = "bottom_left"
     LEFT = "left"
+
+
+@dataclass(frozen=True)
+class WindowSuggestionCandidate:
+    native_id: int
+    region: ScreenRegion
+    visible: bool
+    iconic: bool
+    tool_window: bool
+    process_id: int
+    class_name: str
+    title: str
+    root_native_id: int | None = None
+    title_required: bool = True
+
+
+class SelectionSuggestionProvider(Protocol):
+    def suggest_region(
+        self,
+        global_pos: QPoint,
+        ignored_native_window_id: int | None = None,
+    ) -> ScreenRegion | None: ...
+
+
+class NullSuggestionProvider:
+    def suggest_region(
+        self,
+        global_pos: QPoint,
+        ignored_native_window_id: int | None = None,
+    ) -> ScreenRegion | None:
+        return None
+
+
+class WindowsWindowSuggestionProvider:
+    GWL_EXSTYLE = -20
+    WS_EX_TOOLWINDOW = 0x00000080
+    DWMWA_EXTENDED_FRAME_BOUNDS = 9
+
+    def suggest_region(
+        self,
+        global_pos: QPoint,
+        ignored_native_window_id: int | None = None,
+    ) -> ScreenRegion | None:
+        if sys.platform != "win32":
+            return None
+
+        return choose_window_region_at_point(
+            point=global_pos,
+            candidates=self._window_candidates(),
+            bounds=None,
+            ignored_native_ids=(
+                {ignored_native_window_id} if ignored_native_window_id is not None else set()
+            ),
+            ignored_process_ids={os.getpid()},
+        )
+
+    def _window_candidates(self) -> list[WindowSuggestionCandidate]:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        candidates: list[WindowSuggestionCandidate] = []
+
+        enum_proc_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+        @enum_proc_type
+        def enum_proc(hwnd, _lparam):
+            rect = self._window_region(user32, hwnd)
+            if rect is not None:
+                exstyle = user32.GetWindowLongW(hwnd, self.GWL_EXSTYLE)
+                process_id = wintypes.DWORD()
+                user32.GetWindowThreadProcessId(hwnd, ctypes.byref(process_id))
+                process_id_value = int(process_id.value)
+                native_id = int(hwnd)
+                candidates.append(
+                    WindowSuggestionCandidate(
+                        native_id=native_id,
+                        region=rect,
+                        visible=bool(user32.IsWindowVisible(hwnd)),
+                        iconic=bool(user32.IsIconic(hwnd)),
+                        tool_window=bool(exstyle & self.WS_EX_TOOLWINDOW),
+                        process_id=process_id_value,
+                        class_name=self._window_class_name(user32, hwnd),
+                        title=self._window_title(user32, hwnd),
+                        root_native_id=native_id,
+                    )
+                )
+                candidates.extend(
+                    self._child_window_candidates(
+                        user32=user32,
+                        root_hwnd=hwnd,
+                        root_native_id=native_id,
+                        root_process_id=process_id_value,
+                    )
+                )
+            return True
+
+        user32.EnumWindows(enum_proc, 0)
+        return candidates
+
+    def _child_window_candidates(
+        self,
+        user32,
+        root_hwnd,
+        root_native_id: int,
+        root_process_id: int,
+    ) -> list[WindowSuggestionCandidate]:
+        import ctypes
+        from ctypes import wintypes
+
+        candidates: list[WindowSuggestionCandidate] = []
+        enum_proc_type = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+        @enum_proc_type
+        def enum_proc(hwnd, _lparam):
+            if int(hwnd) == root_native_id:
+                return True
+
+            rect = self._window_region(user32, hwnd)
+            if rect is None:
+                return True
+            if (
+                rect.width < SUGGESTION_MIN_CHILD_WIDTH
+                or rect.height < SUGGESTION_MIN_CHILD_HEIGHT
+            ):
+                return True
+
+            exstyle = user32.GetWindowLongW(hwnd, self.GWL_EXSTYLE)
+            candidates.append(
+                WindowSuggestionCandidate(
+                    native_id=int(hwnd),
+                    region=rect,
+                    visible=bool(user32.IsWindowVisible(hwnd)),
+                    iconic=False,
+                    tool_window=bool(exstyle & self.WS_EX_TOOLWINDOW),
+                    process_id=root_process_id,
+                    class_name=self._window_class_name(user32, hwnd),
+                    title=self._window_title(user32, hwnd),
+                    root_native_id=root_native_id,
+                    title_required=False,
+                )
+            )
+            return True
+
+        user32.EnumChildWindows(root_hwnd, enum_proc, 0)
+        return candidates
+
+    def _window_class_name(self, user32, hwnd) -> str:
+        import ctypes
+
+        buffer = ctypes.create_unicode_buffer(256)
+        length = user32.GetClassNameW(hwnd, buffer, len(buffer))
+        if length <= 0:
+            return ""
+        return buffer.value
+
+    def _window_title(self, user32, hwnd) -> str:
+        import ctypes
+
+        length = user32.GetWindowTextLengthW(hwnd)
+        if length <= 0:
+            return ""
+
+        buffer = ctypes.create_unicode_buffer(length + 1)
+        user32.GetWindowTextW(hwnd, buffer, len(buffer))
+        return buffer.value
+
+    def _window_region(self, user32, hwnd) -> ScreenRegion | None:
+        rect = self._extended_frame_rect(hwnd) or self._window_rect(user32, hwnd)
+        if rect is None:
+            return None
+
+        left, top, right, bottom = rect
+        width = right - left
+        height = bottom - top
+        if width < SELECTION_MIN_SIZE or height < SELECTION_MIN_SIZE:
+            return None
+
+        return ScreenRegion(x=left, y=top, width=width, height=height)
+
+    def _window_rect(self, user32, hwnd) -> tuple[int, int, int, int] | None:
+        import ctypes
+        from ctypes import wintypes
+
+        rect = wintypes.RECT()
+        if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+            return None
+
+        return rect.left, rect.top, rect.right, rect.bottom
+
+    def _extended_frame_rect(self, hwnd) -> tuple[int, int, int, int] | None:
+        import ctypes
+        from ctypes import wintypes
+
+        try:
+            dwmapi = ctypes.windll.dwmapi
+        except (AttributeError, OSError):
+            return None
+
+        rect = wintypes.RECT()
+        result = dwmapi.DwmGetWindowAttribute(
+            wintypes.HWND(hwnd),
+            self.DWMWA_EXTENDED_FRAME_BOUNDS,
+            ctypes.byref(rect),
+            ctypes.sizeof(rect),
+        )
+        if result != 0:
+            return None
+
+        return rect.left, rect.top, rect.right, rect.bottom
+
+
+def choose_window_region_at_point(
+    point: QPoint,
+    candidates: list[WindowSuggestionCandidate],
+    bounds: QRect | None,
+    ignored_native_ids: set[int],
+    ignored_process_ids: set[int],
+) -> ScreenRegion | None:
+    matched_candidates: list[tuple[WindowSuggestionCandidate, QRect]] = []
+    for candidate in candidates:
+        if candidate.native_id in ignored_native_ids:
+            continue
+        if candidate.process_id in ignored_process_ids:
+            continue
+        if not candidate.visible or candidate.iconic or candidate.tool_window:
+            continue
+        if candidate.class_name in IGNORED_WINDOW_CLASSES:
+            continue
+        if candidate.title_required and not candidate.title.strip():
+            continue
+
+        rect = QRect(
+            candidate.region.x,
+            candidate.region.y,
+            candidate.region.width,
+            candidate.region.height,
+        )
+        if not rect.contains(point):
+            continue
+
+        if bounds is not None:
+            rect = rect.intersected(bounds)
+        if rect.width() < SELECTION_MIN_SIZE or rect.height() < SELECTION_MIN_SIZE:
+            continue
+
+        matched_candidates.append((candidate, rect))
+
+    if not matched_candidates:
+        return None
+
+    valid_root_ids = {
+        _candidate_root_id(candidate)
+        for candidate, _rect in matched_candidates
+        if candidate.native_id == _candidate_root_id(candidate)
+    }
+    matched_candidates = [
+        (candidate, rect)
+        for candidate, rect in matched_candidates
+        if _candidate_root_id(candidate) in valid_root_ids
+    ]
+    if not matched_candidates:
+        return None
+
+    topmost_root_id = _candidate_root_id(matched_candidates[0][0])
+    same_root_rects = [
+        rect
+        for candidate, rect in matched_candidates
+        if _candidate_root_id(candidate) == topmost_root_id
+    ]
+    best_rect = min(same_root_rects, key=lambda rect: rect.width() * rect.height())
+    return ScreenRegion(
+        x=best_rect.x(),
+        y=best_rect.y(),
+        width=best_rect.width(),
+        height=best_rect.height(),
+    )
+
+
+def _candidate_root_id(candidate: WindowSuggestionCandidate) -> int:
+    return (
+        candidate.root_native_id
+        if candidate.root_native_id is not None
+        else candidate.native_id
+    )
+
+
+def create_default_suggestion_provider() -> SelectionSuggestionProvider:
+    if sys.platform == "win32":
+        return WindowsWindowSuggestionProvider()
+
+    return NullSuggestionProvider()
 
 
 def calculate_mask_rects(bounds: QRect, selection: QRect) -> list[QRect]:
@@ -140,11 +447,21 @@ class SelectionOverlay(QWidget):
     region_selected = Signal(object)
     selection_cancelled = Signal()
 
-    def __init__(self, virtual_geometry: QRect | None = None) -> None:
+    def __init__(
+        self,
+        virtual_geometry: QRect | None = None,
+        suggestion_provider: SelectionSuggestionProvider | None = None,
+    ) -> None:
         super().__init__()
         self._virtual_geometry = virtual_geometry or self._get_virtual_geometry()
+        self._suggestion_provider = (
+            suggestion_provider or create_default_suggestion_provider()
+        )
         self._start_pos: QPoint | None = None
         self._end_pos: QPoint | None = None
+        self._suggested_rect: QRect | None = None
+        self._pending_suggestion_click_pos: QPoint | None = None
+        self._pending_suggestion_rect: QRect | None = None
         self._mode = SelectionMode.IDLE
         self._drag_start_pos: QPoint | None = None
         self._drag_start_rect: QRect | None = None
@@ -159,12 +476,21 @@ class SelectionOverlay(QWidget):
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
-            | Qt.WindowType.Tool
+            | Qt.WindowType.Window
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
 
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self.raise_()
+        self.activateWindow()
+        self.setFocus(Qt.FocusReason.ActiveWindowFocusReason)
+        self.grabKeyboard()
+        self.grabMouse()
+
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.RightButton:
+            event.accept()
             self._cancel()
             return
 
@@ -172,6 +498,14 @@ class SelectionOverlay(QWidget):
             return
 
         pos = event.position().toPoint()
+        if self._mode is SelectionMode.IDLE and self._suggested_rect is not None:
+            if self._suggested_rect.contains(pos):
+                event.accept()
+                self._pending_suggestion_click_pos = pos
+                self._pending_suggestion_rect = QRect(self._suggested_rect)
+                self.setCursor(Qt.CursorShape.PointingHandCursor)
+                return
+
         if self._mode is SelectionMode.SELECTED:
             action = self._toolbar_action_at(pos)
             if action == "confirm":
@@ -206,6 +540,16 @@ class SelectionOverlay(QWidget):
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         pos = event.position().toPoint()
+        if self._pending_suggestion_click_pos is not None:
+            if self._is_manual_drag_from_suggestion(pos):
+                start = QPoint(self._pending_suggestion_click_pos)
+                self._pending_suggestion_click_pos = None
+                self._pending_suggestion_rect = None
+                self._start_drag(start)
+                self._end_pos = pos
+                self.update()
+            return
+
         if self._mode is SelectionMode.DRAGGING:
             self._end_pos = pos
             self.update()
@@ -227,9 +571,30 @@ class SelectionOverlay(QWidget):
             self._update_cursor_for_position(pos)
             if previous_action != self._hovered_toolbar_action:
                 self.update()
+            return
+
+        if self._mode is SelectionMode.IDLE:
+            global_pos = event.globalPosition().toPoint()
+            changed = self._update_suggested_selection(pos, global_pos)
+            self._update_idle_cursor_for_position(pos)
+            if changed:
+                self.update()
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         if event.button() != Qt.MouseButton.LeftButton:
+            return
+
+        event.accept()
+        if self._pending_suggestion_click_pos is not None:
+            pos = event.position().toPoint()
+            suggestion = self._pending_suggestion_rect
+            self._pending_suggestion_click_pos = None
+            self._pending_suggestion_rect = None
+            if suggestion is not None and suggestion.contains(pos):
+                self._confirm_suggested_selection(suggestion)
+            else:
+                self._update_idle_cursor_for_position(pos)
+                self.update()
             return
 
         if self._mode is SelectionMode.DRAGGING:
@@ -253,40 +618,53 @@ class SelectionOverlay(QWidget):
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         if event.key() == Qt.Key.Key_Escape:
+            event.accept()
             self._cancel()
             return
 
         if event.key() in {Qt.Key.Key_Return, Qt.Key.Key_Enter}:
             if self._mode is SelectionMode.SELECTED:
+                event.accept()
                 self._confirm_selection()
+                return
+            if self._mode is SelectionMode.IDLE and self._suggested_rect is not None:
+                event.accept()
+                self._confirm_suggested_selection(self._suggested_rect)
                 return
 
         super().keyPressEvent(event)
+
+    def contextMenuEvent(self, event) -> None:
+        event.accept()
+        self._cancel()
 
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
         selection = self._selection_rect()
-        if selection is None or selection.isEmpty():
+        suggested = self._suggested_rect if self._mode is SelectionMode.IDLE else None
+        visual_selection = selection or suggested
+        if visual_selection is None or visual_selection.isEmpty():
             painter.fillRect(self.rect(), MASK_COLOR)
         else:
-            for mask_rect in calculate_mask_rects(self.rect(), selection):
+            for mask_rect in calculate_mask_rects(self.rect(), visual_selection):
                 painter.fillRect(mask_rect, MASK_COLOR)
 
+            painter.fillRect(visual_selection, INPUT_CAPTURE_COLOR)
             painter.setPen(QPen(ACCENT_COLOR, 2))
             painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawRect(selection.adjusted(0, 0, -1, -1))
+            painter.drawRect(visual_selection.adjusted(0, 0, -1, -1))
             if self._mode in {
                 SelectionMode.SELECTED,
                 SelectionMode.MOVING,
                 SelectionMode.RESIZING,
             }:
-                self._draw_resize_handles(painter, selection)
-            self._draw_size_label(painter, selection)
+                self._draw_resize_handles(painter, visual_selection)
+            self._draw_size_label(painter, visual_selection)
 
             if self._mode is SelectionMode.SELECTED:
-                self._draw_toolbar(painter, selection)
+                self._draw_toolbar(painter, visual_selection)
 
         painter.end()
 
@@ -297,8 +675,17 @@ class SelectionOverlay(QWidget):
         self._drag_start_rect = None
         self._active_handle = None
         self._hovered_toolbar_action = None
+        self._suggested_rect = None
+        self._pending_suggestion_click_pos = None
+        self._pending_suggestion_rect = None
         self._mode = SelectionMode.DRAGGING
         self.setCursor(Qt.CursorShape.CrossCursor)
+
+    def _confirm_suggested_selection(self, suggestion: QRect) -> None:
+        self._set_selection_rect(suggestion)
+        self._suggested_rect = None
+        self._mode = SelectionMode.SELECTED
+        self._confirm_selection()
 
     def _confirm_selection(self) -> None:
         region = self._selected_region()
@@ -306,14 +693,60 @@ class SelectionOverlay(QWidget):
             self._cancel()
             return
 
+        self.releaseKeyboard()
+        self.releaseMouse()
         self.hide()
         QTimer.singleShot(80, lambda selected=region: self.region_selected.emit(selected))
         QTimer.singleShot(100, self.close)
 
     def _cancel(self) -> None:
+        self.releaseKeyboard()
+        self.releaseMouse()
         self.hide()
         self.selection_cancelled.emit()
         self.close()
+
+    def _update_suggested_selection(
+        self,
+        local_pos: QPoint,
+        global_pos: QPoint,
+    ) -> bool:
+        region = self._suggestion_provider.suggest_region(
+            global_pos,
+            ignored_native_window_id=int(self.winId()),
+        )
+        suggested = self._region_to_local_rect(region)
+        if suggested == self._suggested_rect:
+            return False
+
+        self._suggested_rect = suggested
+        return True
+
+    def _region_to_local_rect(self, region: ScreenRegion | None) -> QRect | None:
+        if region is None:
+            return None
+
+        overlay_origin = self.geometry().topLeft()
+        rect = QRect(
+            region.x - overlay_origin.x(),
+            region.y - overlay_origin.y(),
+            region.width,
+            region.height,
+        ).intersected(self.rect())
+        if rect.width() < SELECTION_MIN_SIZE or rect.height() < SELECTION_MIN_SIZE:
+            return None
+
+        return rect
+
+    def _is_manual_drag_from_suggestion(self, pos: QPoint) -> bool:
+        if self._pending_suggestion_click_pos is None:
+            return False
+
+        delta = pos - self._pending_suggestion_click_pos
+        return (
+            abs(delta.x()) >= SUGGESTION_DRAG_THRESHOLD
+            or abs(delta.y()) >= SUGGESTION_DRAG_THRESHOLD
+        )
 
     def _selected_region(self) -> ScreenRegion | None:
         if self._start_pos is None or self._end_pos is None:
@@ -592,6 +1025,12 @@ class SelectionOverlay(QWidget):
 
         if selection.contains(pos):
             self.setCursor(Qt.CursorShape.SizeAllCursor)
+        else:
+            self.setCursor(Qt.CursorShape.CrossCursor)
+
+    def _update_idle_cursor_for_position(self, pos: QPoint) -> None:
+        if self._suggested_rect is not None and self._suggested_rect.contains(pos):
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
         else:
             self.setCursor(Qt.CursorShape.CrossCursor)
 

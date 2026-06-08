@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from pathlib import Path
 from typing import Protocol
 
 from client.app.hotkeys import HotkeyAction, describe_hotkey_action
@@ -52,6 +53,7 @@ class ClientController:
         client_version: str,
         translation_result_sink: Callable[[TranslationResult], None] | None = None,
         state_changed_sink: Callable[[], None] | None = None,
+        screenshot_save_path: Path | None = None,
     ) -> None:
         self._state = state
         self._message_sink = message_sink
@@ -67,6 +69,7 @@ class ClientController:
         self._client_version = client_version
         self._translation_result_sink = translation_result_sink
         self._state_changed_sink = state_changed_sink
+        self._screenshot_save_path = screenshot_save_path
         self._active_selection: ManualSelectionSession | None = None
         self._translation_in_progress = False
 
@@ -107,6 +110,14 @@ class ClientController:
             return
 
         self._state.latest_screenshot = screenshot
+        try:
+            self._state.latest_screenshot_path = self._save_latest_screenshot(
+                screenshot
+            )
+        except OSError as exc:
+            logger.exception("Unable to save latest screenshot")
+            self._state.latest_screenshot_path = None
+            self._log(f"保存最近截图失败：{exc}")
         self._clear_active_selection()
         message = self._format_captured_message(screenshot)
         self._set_status(message)
@@ -246,6 +257,14 @@ class ClientController:
 
     def _clear_active_selection(self) -> None:
         self._active_selection = None
+
+    def _save_latest_screenshot(self, screenshot: CapturedScreenshot) -> Path | None:
+        if self._screenshot_save_path is None:
+            return None
+
+        self._screenshot_save_path.parent.mkdir(parents=True, exist_ok=True)
+        self._screenshot_save_path.write_bytes(screenshot.png_bytes)
+        return self._screenshot_save_path
 
     def _set_status(self, message: str) -> None:
         self._status_sink(message)
