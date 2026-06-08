@@ -126,6 +126,12 @@ def test_openai_compatible_provider_sends_image_and_parses_json_blocks():
     assert "source language: auto" in content[0]["text"]
     assert "image_width=120" in content[0]["text"]
     assert "image_height=80" in content[0]["text"]
+    assert "Return strict JSON only" in content[0]["text"]
+    assert "Do not return Markdown" in content[0]["text"]
+    assert "bbox" in content[0]["text"]
+    assert "source_text" in content[0]["text"]
+    assert "translated_text" in content[0]["text"]
+    assert "confidence" in content[0]["text"]
     assert content[1] == {
         "type": "image_url",
         "image_url": {"url": "data:image/png;base64,ZmFrZS1wbmc="},
@@ -162,6 +168,27 @@ def test_openai_compatible_provider_accepts_json_inside_markdown_fence():
     assert result.blocks[0].translated_text == "甲"
 
 
+def test_openai_compatible_provider_extracts_json_from_markdown_with_extra_text():
+    provider, _client = make_provider(
+        """Here is the JSON:
+
+```json
+{"blocks": [{"bbox": [1, 2, 3, 4], "source_text": "B", "translated_text": "乙"}]}
+```
+
+Done."""
+    )
+
+    result = provider.translate_image(
+        image=make_uploaded_image(),
+        target_language="zh-CN",
+        source_language="auto",
+    )
+
+    assert result.blocks[0].source_text == "B"
+    assert result.blocks[0].translated_text == "乙"
+
+
 def test_openai_compatible_provider_raises_clear_error_for_bad_json():
     provider, _client = make_provider("not json")
 
@@ -176,6 +203,63 @@ def test_openai_compatible_provider_raises_clear_error_for_bad_json():
         assert "不是有效 JSON" in str(exc)
     else:
         raise AssertionError("Expected JSON parsing error")
+
+
+def test_openai_compatible_provider_raises_clear_error_for_missing_block_field():
+    provider, _client = make_provider(
+        json.dumps(
+            {
+                "blocks": [
+                    {
+                        "bbox": [10, 20, 40, 12],
+                        "source_text": "Hello",
+                    }
+                ]
+            }
+        )
+    )
+
+    try:
+        provider.translate_image(
+            image=make_uploaded_image(),
+            target_language="zh-CN",
+            source_language="auto",
+        )
+    except RuntimeError as exc:
+        message = str(exc)
+        assert "模型返回内容格式错误" in message
+        assert "blocks[0].translated_text" in message
+    else:
+        raise AssertionError("Expected missing translated_text format error")
+
+
+def test_openai_compatible_provider_raises_clear_error_for_invalid_bbox():
+    provider, _client = make_provider(
+        json.dumps(
+            {
+                "blocks": [
+                    {
+                        "bbox": [10, 20, 0],
+                        "source_text": "Hello",
+                        "translated_text": "你好",
+                    }
+                ]
+            }
+        )
+    )
+
+    try:
+        provider.translate_image(
+            image=make_uploaded_image(),
+            target_language="zh-CN",
+            source_language="auto",
+        )
+    except RuntimeError as exc:
+        message = str(exc)
+        assert "模型返回内容格式错误" in message
+        assert "blocks[0].bbox" in message
+    else:
+        raise AssertionError("Expected invalid bbox format error")
 
 
 def test_openai_compatible_provider_raises_clear_error_for_timeout():

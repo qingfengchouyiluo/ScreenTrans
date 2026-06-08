@@ -102,17 +102,25 @@ def _build_prompt(
     image_height: int,
 ) -> str:
     return (
-        "You are an OCR and translation engine for a screenshot translation "
-        "tool. Detect all readable text regions in the image, translate each "
-        "region, and return only valid JSON. "
+        "You are an OCR and translation engine for ScreenTrans, a screenshot "
+        "translation overlay tool. Detect all readable text regions in the "
+        "image and translate each region naturally for the target language. "
+        "Return strict JSON only. Do not return Markdown, code fences, prose, "
+        "comments, explanations, or any text outside the JSON object. "
         f"target language: {target_language}. "
         f"source language: {source_language}. "
         f"image_width={image_width}. image_height={image_height}. "
-        "Use pixel coordinates relative to the image. Return this shape: "
+        "Use pixel coordinates relative to the uploaded image. Each detected "
+        "text block must include bbox, source_text, translated_text, and "
+        "confidence. bbox must be [x,y,width,height] with integer pixel values "
+        "inside the image, where width and height are positive. source_text "
+        "must preserve the original text exactly enough for review. "
+        "translated_text must contain only the translated text for that block, "
+        "with no labels or quotes added. confidence must be a number from 0 "
+        "to 1. Return exactly this JSON shape: "
         '{"blocks":[{"bbox":[x,y,width,height],"source_text":"...",'
         '"translated_text":"...","confidence":0.0}]}. '
-        "bbox values must be integers. confidence should be between 0 and 1. "
-        "If no text is found, return {\"blocks\":[]}."
+        "If no readable text is found, return exactly {\"blocks\":[]}."
     )
 
 
@@ -140,14 +148,20 @@ def _extract_response_content(response: Any) -> str:
 
 
 def _parse_json_content(content: str) -> dict[str, Any]:
-    cleaned = _strip_markdown_fence(content)
-    try:
-        payload = json.loads(cleaned)
-    except json.JSONDecodeError as exc:
+    payload: Any | None = None
+    json_error: json.JSONDecodeError | None = None
+    for candidate in _json_content_candidates(content):
+        try:
+            payload = json.loads(candidate)
+            break
+        except json.JSONDecodeError as exc:
+            json_error = exc
+
+    if payload is None:
         raise RuntimeError(
             "模型返回内容格式错误：不是有效 JSON。"
             "请检查当前模型是否支持图片理解和 JSON 输出。"
-        ) from exc
+        ) from json_error
 
     if not isinstance(payload, dict):
         raise RuntimeError(
@@ -156,6 +170,22 @@ def _parse_json_content(content: str) -> dict[str, Any]:
         )
 
     return payload
+
+
+def _json_content_candidates(content: str) -> list[str]:
+    candidates = [
+        _strip_markdown_fence(content),
+        _extract_first_markdown_fence(content),
+        _extract_first_json_object(content),
+    ]
+    cleaned: list[str] = []
+    for candidate in candidates:
+        if candidate is None:
+            continue
+        stripped = candidate.strip()
+        if stripped and stripped not in cleaned:
+            cleaned.append(stripped)
+    return cleaned
 
 
 def _strip_markdown_fence(content: str) -> str:
@@ -170,8 +200,32 @@ def _strip_markdown_fence(content: str) -> str:
     return stripped
 
 
+def _extract_first_markdown_fence(content: str) -> str | None:
+    start = content.find("```")
+    if start < 0:
+        return None
+
+    line_start = content.find("\n", start)
+    if line_start < 0:
+        return None
+
+    end = content.find("```", line_start + 1)
+    if end < 0:
+        return None
+
+    return content[line_start + 1 : end].strip()
+
+
+def _extract_first_json_object(content: str) -> str | None:
+    start = content.find("{")
+    end = content.rfind("}")
+    if start < 0 or end <= start:
+        return None
+    return content[start : end + 1]
+
+
 def _parse_blocks(payload: dict[str, Any]) -> list[TranslationBlock]:
-    raw_blocks = payload.get("blocks", [])
+    raw_blocks = payload.get("blocks")
     if not isinstance(raw_blocks, list):
         raise RuntimeError(
             "模型返回内容格式错误：字段 blocks 必须是列表。"
@@ -181,18 +235,32 @@ def _parse_blocks(payload: dict[str, Any]) -> list[TranslationBlock]:
     blocks: list[TranslationBlock] = []
     for index, raw_block in enumerate(raw_blocks):
         if not isinstance(raw_block, dict):
-            continue
+            raise _format_response_field_error(
+                f"blocks[{index}]",
+                "必须是对象。",
+            )
 
         bbox = _parse_bbox(raw_block.get("bbox"))
         if bbox is None:
-            continue
+            raise _format_response_field_error(
+                f"blocks[{index}].bbox",
+                "必须是 [x,y,width,height] 四个数字，且 width/height 必须大于 0。",
+            )
 
         blocks.append(
             TranslationBlock(
                 id=str(raw_block.get("id") or f"openai-compatible-block-{index + 1}"),
                 bbox=bbox,
-                source_text=str(raw_block.get("source_text") or ""),
-                translated_text=str(raw_block.get("translated_text") or ""),
+                source_text=_parse_required_text_field(
+                    raw_block,
+                    "source_text",
+                    f"blocks[{index}].source_text",
+                ),
+                translated_text=_parse_required_text_field(
+                    raw_block,
+                    "translated_text",
+                    f"blocks[{index}].translated_text",
+                ),
                 confidence=_parse_confidence(raw_block.get("confidence")),
             )
         )
@@ -209,12 +277,26 @@ def _parse_bbox(value: Any) -> list[int] | None:
     except (TypeError, ValueError):
         return None
 
+    if width <= 0 or height <= 0:
+        return None
+
     return [
         max(0, x),
         max(0, y),
-        max(1, width),
-        max(1, height),
+        width,
+        height,
     ]
+
+
+def _parse_required_text_field(
+    raw_block: dict[str, Any],
+    field_name: str,
+    field_path: str,
+) -> str:
+    value = raw_block.get(field_name)
+    if not isinstance(value, str):
+        raise _format_response_field_error(field_path, "必须是字符串。")
+    return value
 
 
 def _parse_confidence(value: Any) -> float:
@@ -227,6 +309,13 @@ def _parse_confidence(value: Any) -> float:
         return 1.0
 
     return min(1.0, max(0.0, confidence))
+
+
+def _format_response_field_error(field_path: str, detail: str) -> RuntimeError:
+    return RuntimeError(
+        f"模型返回内容格式错误：字段 {field_path} {detail}"
+        "请检查当前模型是否支持图片理解和严格 JSON 输出。"
+    )
 
 
 def _format_openai_request_error(exc: Exception) -> RuntimeError:
