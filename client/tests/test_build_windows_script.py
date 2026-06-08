@@ -62,6 +62,15 @@ def test_build_windows_script_creates_portable_release_artifacts():
     assert "Compress-Archive" in content
 
 
+def test_build_windows_script_removes_legacy_release_artifacts():
+    content = SCRIPT.read_text(encoding="utf-8")
+
+    assert "Remove-LegacyReleaseArtifacts" in content
+    assert "ScreenshotTranslator" in content
+    assert "ScreenshotTranslator-portable" in content
+    assert "ScreenshotTranslator-portable.zip" in content
+
+
 def test_build_windows_script_writes_relative_batch_launcher():
     content = SCRIPT.read_text(encoding="utf-8")
 

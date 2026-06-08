@@ -27,6 +27,11 @@ $ClientIcon = Join-Path $Root "client\app\assets\icons\screentrans.ico"
 $ClientAssets = Join-Path $Root "client\app\assets"
 $ClientAssetsData = "{0};client\app\assets" -f $ClientAssets
 $ReadmeTemplate = Join-Path $Root "docs\windows-portable-readme.txt"
+$LegacyReleaseArtifacts = @(
+    "ScreenshotTranslator",
+    "ScreenshotTranslator-portable",
+    "ScreenshotTranslator-portable.zip"
+)
 
 function Assert-ChildPath {
     param(
@@ -171,6 +176,18 @@ function New-PortablePackage {
     Compress-Archive -Path $PortableDir -DestinationPath $PortableZip -Force
 }
 
+function Remove-LegacyReleaseArtifacts {
+    foreach ($ArtifactName in $LegacyReleaseArtifacts) {
+        $ArtifactPath = Join-Path $WindowsDist $ArtifactName
+        Assert-ChildPath -Parent $WindowsDist -Child $ArtifactPath
+        if (-not (Test-Path $ArtifactPath)) {
+            continue
+        }
+
+        Remove-Item -LiteralPath $ArtifactPath -Recurse -Force
+    }
+}
+
 function Invoke-PyInstaller {
     param(
         [string]$Name,
@@ -228,6 +245,7 @@ if ($DryRun) {
     Write-Host "DryRun: would write README.txt"
     Write-Host "DryRun: would create portable package directory"
     Write-Host "DryRun: would create portable zip"
+    Write-Host "DryRun: would remove legacy ScreenshotTranslator artifacts"
     Write-Host ("DryRun: package directory {0}" -f $RelativePackageDir)
     Write-Host ("DryRun: portable package directory {0}" -f $RelativePortableDir)
     Write-Host ("DryRun: portable zip {0}" -f $RelativePortableZip)
@@ -235,6 +253,7 @@ if ($DryRun) {
 }
 
 New-Item -ItemType Directory -Force -Path $WindowsDist | Out-Null
+Remove-LegacyReleaseArtifacts
 Assert-ChildPath -Parent $WindowsDist -Child $PackageDir
 if (Test-Path $PackageDir) {
     Remove-Item -LiteralPath $PackageDir -Recurse -Force
