@@ -1,10 +1,27 @@
 from __future__ import annotations
 
+from typing import Protocol
+
 from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QKeyEvent, QMouseEvent, QPixmap
-from PySide6.QtWidgets import QLabel, QWidget
+from PySide6.QtGui import QContextMenuEvent, QKeyEvent, QMouseEvent, QPixmap, QWheelEvent
+from PySide6.QtWidgets import QLabel, QMenu, QWidget
 
 from client.app.screenshot.capture import CapturedScreenshot
+from client.app.screenshot.clipboard import QtScreenshotClipboard
+from client.app.screenshot.saver import QtScreenshotSaver
+
+
+MIN_SCALE_FACTOR = 0.2
+MAX_SCALE_FACTOR = 5.0
+WHEEL_SCALE_STEP = 1.12
+
+
+class ScreenshotClipboard(Protocol):
+    def copy(self, screenshot: CapturedScreenshot) -> None: ...
+
+
+class ScreenshotSaver(Protocol):
+    def save(self, screenshot: CapturedScreenshot) -> bool: ...
 
 
 class PinWindow(QWidget):
@@ -13,18 +30,22 @@ class PinWindow(QWidget):
         screenshot: CapturedScreenshot,
         alternate_screenshot: CapturedScreenshot | None = None,
         title: str = "截图贴图",
-        tooltip: str = "Drag to move. Click to toggle image if available. Right-click or press Esc to close.",
+        tooltip: str = "拖动移动。单击切换原图/译图。滚轮缩放。右键打开菜单。Esc 或 Ctrl+W 关闭。",
+        clipboard: ScreenshotClipboard | None = None,
+        screenshot_saver: ScreenshotSaver | None = None,
     ) -> None:
         super().__init__()
         self.screenshot = screenshot
         self._primary_screenshot = screenshot
         self._alternate_screenshot = alternate_screenshot
         self._current_screenshot = screenshot
+        self._clipboard = clipboard
+        self._screenshot_saver = screenshot_saver
         self._drag_start: QPoint | None = None
         self._press_position: QPoint | None = None
         self._did_drag = False
-
-        pixmap = self._load_pixmap(screenshot)
+        self._scale_factor = 1.0
+        self._base_pixmap = self._load_pixmap(screenshot)
 
         self.setWindowTitle(title)
         self.setWindowFlags(
@@ -35,18 +56,20 @@ class PinWindow(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setToolTip(tooltip)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.setFixedSize(pixmap.size())
         self.move(screenshot.region.x, screenshot.region.y)
 
         self._image_label = QLabel(self)
-        self._image_label.setPixmap(pixmap)
-        self._image_label.setGeometry(self.rect())
         self._image_label.setScaledContents(False)
         self._image_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self._apply_scaled_pixmap()
 
     @property
     def current_screenshot(self) -> CapturedScreenshot:
         return self._current_screenshot
+
+    @property
+    def scale_factor(self) -> float:
+        return self._scale_factor
 
     def set_images(
         self,
@@ -68,11 +91,9 @@ class PinWindow(QWidget):
             self._set_image(self._primary_screenshot)
 
     def _set_image(self, screenshot: CapturedScreenshot) -> None:
-        pixmap = self._load_pixmap(screenshot)
         self._current_screenshot = screenshot
-        self._image_label.setPixmap(pixmap)
-        self.setFixedSize(pixmap.size())
-        self._image_label.setGeometry(self.rect())
+        self._base_pixmap = self._load_pixmap(screenshot)
+        self._apply_scaled_pixmap()
 
     def _load_pixmap(self, screenshot: CapturedScreenshot) -> QPixmap:
         pixmap = QPixmap()
@@ -80,9 +101,66 @@ class PinWindow(QWidget):
             raise ValueError("无法加载贴图截图。")
         return pixmap
 
+    def copy_current_image(self) -> None:
+        clipboard = self._clipboard or QtScreenshotClipboard()
+        clipboard.copy(self._current_screenshot)
+
+    def save_current_image(self) -> bool:
+        saver = self._screenshot_saver or QtScreenshotSaver()
+        return saver.save(self._current_screenshot)
+
+    def reset_size(self) -> None:
+        self.set_scale_factor(1.0)
+
+    def set_scale_factor(self, scale_factor: float) -> None:
+        clamped = max(MIN_SCALE_FACTOR, min(MAX_SCALE_FACTOR, scale_factor))
+        self._scale_factor = clamped
+        self._apply_scaled_pixmap()
+
+    def create_context_menu(self) -> QMenu:
+        menu = QMenu(self)
+        copy_action = menu.addAction("复制图片")
+        copy_action.triggered.connect(lambda _checked=False: self.copy_current_image())
+        save_action = menu.addAction("保存图片")
+        save_action.triggered.connect(lambda _checked=False: self.save_current_image())
+        reset_action = menu.addAction("重置大小")
+        reset_action.triggered.connect(lambda _checked=False: self.reset_size())
+        close_action = menu.addAction("关闭贴图")
+        close_action.triggered.connect(lambda _checked=False: self.close())
+        return menu
+
+    def _show_context_menu(self, global_pos: QPoint) -> None:
+        menu = self.create_context_menu()
+        menu.exec(global_pos)
+
+    def _apply_scaled_pixmap(self) -> None:
+        width = max(1, round(self._base_pixmap.width() * self._scale_factor))
+        height = max(1, round(self._base_pixmap.height() * self._scale_factor))
+        scaled = self._base_pixmap.scaled(
+            width,
+            height,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+        self._image_label.setPixmap(scaled)
+        self.setFixedSize(scaled.size())
+        self._image_label.setGeometry(self.rect())
+
+    def _zoom_by_wheel_delta(self, delta_y: int) -> None:
+        if delta_y == 0:
+            return
+
+        steps = max(1, abs(delta_y) // 120)
+        direction = 1 if delta_y > 0 else -1
+        factor = WHEEL_SCALE_STEP**steps
+        if direction < 0:
+            factor = 1 / factor
+        self.set_scale_factor(self._scale_factor * factor)
+
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.RightButton:
-            self.close()
+            self._show_context_menu(event.globalPosition().toPoint())
+            event.accept()
             return
 
         if event.button() == Qt.MouseButton.LeftButton:
@@ -122,9 +200,29 @@ class PinWindow(QWidget):
 
         super().mouseReleaseEvent(event)
 
-    def keyPressEvent(self, event: QKeyEvent) -> None:
-        if event.key() == Qt.Key.Key_Escape:
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
             self.close()
+            event.accept()
+            return
+
+        super().mouseDoubleClickEvent(event)
+
+    def contextMenuEvent(self, event: QContextMenuEvent) -> None:
+        event.accept()
+        self._show_context_menu(event.globalPos())
+
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        self._zoom_by_wheel_delta(event.angleDelta().y())
+        event.accept()
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() == Qt.Key.Key_Escape or (
+            event.key() == Qt.Key.Key_W
+            and event.modifiers() & Qt.KeyboardModifier.ControlModifier
+        ):
+            self.close()
+            event.accept()
             return
 
         super().keyPressEvent(event)

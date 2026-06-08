@@ -3,6 +3,8 @@ from __future__ import annotations
 from io import BytesIO
 
 from PIL import Image
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtGui import QKeyEvent, QMouseEvent, QWheelEvent
 from PySide6.QtWidgets import QApplication
 
 from client.app.pinboard.pin_window import PinWindow
@@ -21,6 +23,23 @@ def make_png_screenshot(color: tuple[int, int, int]) -> CapturedScreenshot:
     )
 
 
+class FakeClipboard:
+    def __init__(self) -> None:
+        self.copied: list[CapturedScreenshot] = []
+
+    def copy(self, screenshot: CapturedScreenshot) -> None:
+        self.copied.append(screenshot)
+
+
+class FakeSaver:
+    def __init__(self) -> None:
+        self.saved: list[CapturedScreenshot] = []
+
+    def save(self, screenshot: CapturedScreenshot) -> bool:
+        self.saved.append(screenshot)
+        return True
+
+
 def test_pin_window_toggles_between_primary_and_alternate_image():
     app = QApplication.instance() or QApplication([])
     original = make_png_screenshot((240, 240, 240))
@@ -37,6 +56,170 @@ def test_pin_window_toggles_between_primary_and_alternate_image():
         assert window.current_screenshot is translated
     finally:
         window.close()
+        app.processEvents()
+
+
+def test_pin_window_wheel_scales_image_and_reset_restores_original_size():
+    app = QApplication.instance() or QApplication([])
+    screenshot = make_png_screenshot((240, 240, 240))
+    window = PinWindow(screenshot)
+
+    try:
+        assert window.scale_factor == 1.0
+        assert window.size().width() == 24
+        assert window.size().height() == 18
+
+        window.wheelEvent(
+            QWheelEvent(
+                QPointF(10, 10),
+                QPointF(10, 10),
+                QPoint(0, 0),
+                QPoint(0, 120),
+                Qt.MouseButton.NoButton,
+                Qt.KeyboardModifier.NoModifier,
+                Qt.ScrollPhase.NoScrollPhase,
+                False,
+            )
+        )
+
+        assert window.scale_factor > 1.0
+        assert window.size().width() > 24
+        assert window.size().height() > 18
+
+        window.reset_size()
+
+        assert window.scale_factor == 1.0
+        assert window.size().width() == 24
+        assert window.size().height() == 18
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_pin_window_context_menu_exposes_image_actions():
+    app = QApplication.instance() or QApplication([])
+    screenshot = make_png_screenshot((240, 240, 240))
+    window = PinWindow(screenshot)
+
+    try:
+        menu = window.create_context_menu()
+        actions = [action.text() for action in menu.actions()]
+
+        assert actions == ["复制图片", "保存图片", "重置大小", "关闭贴图"]
+    finally:
+        menu.close()
+        window.close()
+        app.processEvents()
+
+
+def test_pin_window_copy_and_save_actions_use_current_image():
+    app = QApplication.instance() or QApplication([])
+    original = make_png_screenshot((240, 240, 240))
+    translated = make_png_screenshot((20, 120, 220))
+    clipboard = FakeClipboard()
+    saver = FakeSaver()
+    window = PinWindow(
+        translated,
+        alternate_screenshot=original,
+        clipboard=clipboard,
+        screenshot_saver=saver,
+    )
+
+    try:
+        window.toggle_image()
+        assert window.current_screenshot is original
+
+        window.copy_current_image()
+        window.save_current_image()
+
+        assert clipboard.copied == [original]
+        assert saver.saved == [original]
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_pin_window_context_menu_actions_trigger_copy_save_reset_and_close():
+    app = QApplication.instance() or QApplication([])
+    screenshot = make_png_screenshot((240, 240, 240))
+    clipboard = FakeClipboard()
+    saver = FakeSaver()
+    window = PinWindow(screenshot, clipboard=clipboard, screenshot_saver=saver)
+    destroyed: list[bool] = []
+    window.destroyed.connect(lambda: destroyed.append(True))
+    window.show()
+    menu = None
+
+    try:
+        window.set_scale_factor(1.5)
+        menu = window.create_context_menu()
+        actions = {action.text(): action for action in menu.actions()}
+
+        actions["复制图片"].trigger()
+        actions["保存图片"].trigger()
+        actions["重置大小"].trigger()
+
+        assert clipboard.copied == [screenshot]
+        assert saver.saved == [screenshot]
+        assert window.scale_factor == 1.0
+
+        actions["关闭贴图"].trigger()
+        app.processEvents()
+
+        assert destroyed == [True]
+    finally:
+        if menu is not None and not destroyed:
+            menu.close()
+        if not destroyed:
+            window.close()
+        app.processEvents()
+
+
+def test_pin_window_double_click_and_ctrl_w_close_window():
+    app = QApplication.instance() or QApplication([])
+    screenshot = make_png_screenshot((240, 240, 240))
+    window = PinWindow(screenshot)
+    destroyed: list[bool] = []
+    window.destroyed.connect(lambda: destroyed.append(True))
+    window.show()
+
+    try:
+        window.mouseDoubleClickEvent(
+            QMouseEvent(
+                QEvent.Type.MouseButtonDblClick,
+                QPointF(5, 5),
+                QPointF(5, 5),
+                Qt.MouseButton.LeftButton,
+                Qt.MouseButton.LeftButton,
+                Qt.KeyboardModifier.NoModifier,
+            )
+        )
+        app.processEvents()
+
+        assert destroyed == [True]
+    finally:
+        if not destroyed:
+            window.close()
+        app.processEvents()
+
+    second_window = PinWindow(screenshot)
+    second_destroyed: list[bool] = []
+    second_window.destroyed.connect(lambda: second_destroyed.append(True))
+    second_window.show()
+    try:
+        second_window.keyPressEvent(
+            QKeyEvent(
+                QEvent.Type.KeyPress,
+                Qt.Key.Key_W,
+                Qt.KeyboardModifier.ControlModifier,
+            )
+        )
+        app.processEvents()
+
+        assert second_destroyed == [True]
+    finally:
+        if not second_destroyed:
+            second_window.close()
         app.processEvents()
 
 
