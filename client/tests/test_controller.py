@@ -652,6 +652,9 @@ def test_translate_hotkey_logs_provider_diagnostics_after_success():
         parser_fallback_used=True,
         parser_mode="markdown_fence",
         error_type=None,
+        retry_count=1,
+        retry_succeeded=True,
+        zero_blocks=False,
     )
     translation_client = DiagnosticTranslationClient(
         blocks=[
@@ -677,7 +680,8 @@ def test_translate_hotkey_logs_provider_diagnostics_after_success():
 
     assert (
         "翻译诊断：provider=openai_compatible，模型=local-vision-model，"
-        "真实 API=是，文本块=1，解析=markdown_fence（容错）。"
+        "真实 API=是，文本块=1，解析=markdown_fence（容错），"
+        "重试=1 次，最终成功=是。"
     ) in messages
 
 
@@ -698,6 +702,9 @@ def test_translate_hotkey_logs_guidance_when_no_text_blocks_returned():
         parser_fallback_used=False,
         parser_mode="strict_json",
         error_type=None,
+        retry_count=0,
+        retry_succeeded=False,
+        zero_blocks=True,
     )
     translation_client = DiagnosticTranslationClient(
         blocks=[],
@@ -715,7 +722,8 @@ def test_translate_hotkey_logs_guidance_when_no_text_blocks_returned():
 
     assert (
         "未识别到文本块：可能是截图区域没有文字、模型不支持图片理解，"
-        "或模型返回格式异常。"
+        "或模型返回格式异常。可以尝试重新框选更小、更清晰的文字区域，"
+        "或更换支持视觉理解的模型。"
     ) in messages
 
 

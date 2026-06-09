@@ -49,6 +49,8 @@ if ($DryRun) {
 }
 
 $BackendUrl = "http://{0}:{1}" -f $BackendHost, $BackendPort
+$LocalConfig = Join-Path $PSScriptRoot "server.local.ps1"
+$LocalConfigLoaded = $false
 
 function Get-Utf8Text {
     param([string]$Base64)
@@ -88,17 +90,162 @@ function Test-TcpPortOpen {
     }
 }
 
+function Load-LocalServerConfig {
+    if ($LocalConfigLoaded) {
+        return
+    }
+
+    if (Test-Path $LocalConfig) {
+        . $LocalConfig
+        Write-Utf8Text -Base64 "5bey5Yqg6L295pys5Zyw5ZCO56uv6YWN572u44CC"
+    }
+
+    $script:LocalConfigLoaded = $true
+}
+
+function Get-OptionalEnvironmentValue {
+    param([string[]]$Names)
+
+    foreach ($Name in $Names) {
+        $Value = [System.Environment]::GetEnvironmentVariable($Name, "Process")
+        if (-not [string]::IsNullOrWhiteSpace($Value)) {
+            return $Value.Trim()
+        }
+    }
+
+    return ""
+}
+
+function Get-ExpectedProvider {
+    $Provider = Get-OptionalEnvironmentValue -Names @(
+        "TRANSLATION_PROVIDER",
+        "SCREENSHOT_TRANSLATOR_PROVIDER"
+    )
+    if ([string]::IsNullOrWhiteSpace($Provider)) {
+        return "mock"
+    }
+
+    return $Provider.Trim().ToLowerInvariant()
+}
+
+function Get-BackendHealth {
+    try {
+        return Invoke-RestMethod -Uri "$BackendUrl/health" -TimeoutSec 3
+    }
+    catch {
+        return $null
+    }
+}
+
+function Test-BackendMatchesLocalConfig {
+    param([object]$Health)
+
+    if ($null -eq $Health) {
+        return $false
+    }
+
+    if ($Health.app -ne "ScreenTrans API") {
+        return $false
+    }
+
+    $ExpectedProvider = Get-ExpectedProvider
+    $RunningProvider = ([string]$Health.provider).Trim().ToLowerInvariant()
+    if ($RunningProvider -ne $ExpectedProvider) {
+        return $false
+    }
+
+    if ($ExpectedProvider -in @("openai_compatible", "cpamc")) {
+        $ExpectedBaseUrl = Get-OptionalEnvironmentValue -Names @(
+            "OPENAI_COMPATIBLE_BASE_URL",
+            "CPAMC_BASE_URL",
+            "OPENAI_BASE_URL"
+        )
+        $ExpectedModel = Get-OptionalEnvironmentValue -Names @(
+            "OPENAI_COMPATIBLE_MODEL",
+            "CPAMC_MODEL",
+            "OPENAI_MODEL"
+        )
+        if (([string]$Health.openai_compatible_base_url).Trim() -ne $ExpectedBaseUrl) {
+            return $false
+        }
+
+        if (([string]$Health.openai_compatible_model).Trim() -ne $ExpectedModel) {
+            return $false
+        }
+    }
+
+    return $true
+}
+
+function Get-BackendListenerProcessId {
+    try {
+        $Lines = & netstat -ano -p tcp 2>$null
+    }
+    catch {
+        return $null
+    }
+
+    foreach ($Line in $Lines) {
+        $Columns = $Line.Trim() -split "\s+"
+        if ($Columns.Count -lt 5) {
+            continue
+        }
+
+        if ($Columns[0] -ne "TCP") {
+            continue
+        }
+
+        if ($Columns[3] -ne "LISTENING") {
+            continue
+        }
+
+        $PortPattern = ":{0}$" -f [regex]::Escape([string]$BackendPort)
+        if ($Columns[1] -notmatch $PortPattern) {
+            continue
+        }
+
+        return [int]$Columns[4]
+    }
+
+    return $null
+}
+
+function Restart-ExistingScreenTransBackend {
+    param([object]$Health)
+
+    if ($DryRun) {
+        Write-Host "DryRun: would restart existing backend with local config"
+        return $true
+    }
+
+    if ($null -eq $Health -or $Health.app -ne "ScreenTrans API") {
+        Write-Host "Port is open, but it is not a recognizable ScreenTrans backend. Keeping it unchanged."
+        return $false
+    }
+
+    $ListenerProcessId = Get-BackendListenerProcessId
+    if ($null -eq $ListenerProcessId) {
+        Write-Host "Unable to find the backend process that owns the port. Please close the old backend and start again."
+        return $false
+    }
+
+    Write-Host (
+        "Backend config changed: running provider={0}, expected provider={1}. Restarting backend." -f `
+        $Health.provider,
+        (Get-ExpectedProvider)
+    )
+    Stop-Process -Id $ListenerProcessId -Force
+    Start-Sleep -Milliseconds 800
+    return $true
+}
+
 function Start-Backend {
     if ($DryRun) {
         Write-Host "DryRun: would start backend"
         return
     }
 
-    $LocalConfig = Join-Path $PSScriptRoot "server.local.ps1"
-    if (Test-Path $LocalConfig) {
-        . $LocalConfig
-        Write-Utf8Text -Base64 "5bey5Yqg6L295pys5Zyw5ZCO56uv6YWN572u44CC"
-    }
+    Load-LocalServerConfig
 
     $Arguments = @(
         "-m",
@@ -140,8 +287,25 @@ function Start-Client {
     & $Python -m client.app.main
 }
 
+Load-LocalServerConfig
+
 if (Test-TcpPortOpen -HostName $BackendHost -Port $BackendPort) {
-    Write-Utf8Text -Base64 "5qOA5rWL5Yiw5ZCO56uv5bey57uP6L+Q6KGM77ya" -Suffix $BackendUrl
+    if ($DryRun) {
+        Write-Utf8Text -Base64 "5qOA5rWL5Yiw5ZCO56uv5bey57uP6L+Q6KGM77ya" -Suffix $BackendUrl
+    }
+    else {
+        $Health = Get-BackendHealth
+        if (Test-BackendMatchesLocalConfig -Health $Health) {
+            Write-Utf8Text -Base64 "5qOA5rWL5Yiw5ZCO56uv5bey57uP6L+Q6KGM77ya" -Suffix $BackendUrl
+        }
+        elseif (Restart-ExistingScreenTransBackend -Health $Health) {
+            Start-Backend
+            Wait-BackendReady
+        }
+        else {
+            Write-Host "Existing backend was not restarted. The client will start, but translation may still use the old provider."
+        }
+    }
 }
 else {
     Write-Utf8Text -Base64 "5ZCO56uv5pyq6L+Q6KGM77yM5YeG5aSH5ZCv5Yqo5ZCO56uv77ya" -Suffix $BackendUrl

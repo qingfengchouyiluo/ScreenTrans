@@ -42,6 +42,37 @@ def test_load_missing_local_server_config_defaults_to_mock(tmp_path):
     assert loaded.model == ""
 
 
+def test_load_local_server_config_tolerates_multiline_single_quoted_values(tmp_path):
+    path = tmp_path / "server.local.ps1"
+    path.write_text(
+        "\n".join(
+            [
+                "$env:TRANSLATION_PROVIDER = 'openai_compatible'",
+                "$env:OPENAI_COMPATIBLE_BASE_URL = '",
+                "http://127.0.0.1:8317/v1",
+                "'",
+                "$env:OPENAI_COMPATIBLE_API_KEY = '",
+                "local-file-key",
+                "'",
+                "$env:OPENAI_COMPATIBLE_MODEL = '",
+                "local-vision-model",
+                "'",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    loaded = load_local_server_config(path)
+
+    assert loaded == LocalServerConfig(
+        provider="openai_compatible",
+        base_url="http://127.0.0.1:8317/v1",
+        api_key="local-file-key",
+        model="local-vision-model",
+    )
+
+
 def test_default_local_server_config_path_uses_executable_dir_when_frozen(
     tmp_path,
     monkeypatch,

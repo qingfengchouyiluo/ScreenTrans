@@ -31,6 +31,9 @@ class TranslationDiagnostics:
     parser_fallback_used: bool
     parser_mode: str
     error_type: str | None = None
+    retry_count: int = 0
+    retry_succeeded: bool = False
+    zero_blocks: bool = False
 
 
 @dataclass(frozen=True)
@@ -201,6 +204,9 @@ def _parse_translation_diagnostics(value: Any) -> TranslationDiagnostics | None:
             if value.get("error_type") is None
             else str(value.get("error_type"))
         ),
+        retry_count=int(value.get("retry_count", 0)),
+        retry_succeeded=bool(value.get("retry_succeeded", False)),
+        zero_blocks=bool(value.get("zero_blocks", False)),
     )
 
 

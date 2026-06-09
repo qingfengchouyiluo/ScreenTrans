@@ -21,6 +21,9 @@ class TranslationDiagnostics(BaseModel):
     parser_fallback_used: bool
     parser_mode: str
     error_type: str | None = None
+    retry_count: int = 0
+    retry_succeeded: bool = False
+    zero_blocks: bool = False
 
 
 class TranslateImageResponse(BaseModel):

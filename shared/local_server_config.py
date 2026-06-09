@@ -6,8 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
-_ENV_ASSIGNMENT_PATTERN = re.compile(
-    r"^\s*\$env:([A-Za-z_][A-Za-z0-9_]*)\s*=\s*'(.*)'\s*$"
+_ENV_ASSIGNMENT_START_PATTERN = re.compile(
+    r"^\s*\$env:([A-Za-z_][A-Za-z0-9_]*)\s*=\s*'(.*)$"
 )
 
 
@@ -88,12 +88,34 @@ def save_local_server_config(path: Path, config: LocalServerConfig) -> None:
 
 def _parse_powershell_env_assignments(lines: list[str]) -> dict[str, str]:
     values: dict[str, str] = {}
-    for line in lines:
-        match = _ENV_ASSIGNMENT_PATTERN.match(line)
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        match = _ENV_ASSIGNMENT_START_PATTERN.match(line)
         if match is None:
+            index += 1
             continue
 
-        values[match.group(1)] = match.group(2).replace("''", "'")
+        name = match.group(1)
+        first_value_part = match.group(2)
+        if first_value_part.endswith("'"):
+            values[name] = first_value_part[:-1].replace("''", "'")
+            index += 1
+            continue
+
+        value_lines = [first_value_part]
+        index += 1
+        while index < len(lines):
+            current_line = lines[index]
+            if current_line.endswith("'"):
+                value_lines.append(current_line[:-1])
+                index += 1
+                break
+
+            value_lines.append(current_line)
+            index += 1
+
+        values[name] = "\n".join(value_lines).replace("''", "'")
 
     return values
 

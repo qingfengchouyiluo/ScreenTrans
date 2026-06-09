@@ -284,7 +284,8 @@ class ClientController:
         if not result.blocks:
             self._log(
                 "未识别到文本块：可能是截图区域没有文字、模型不支持图片理解，"
-                "或模型返回格式异常。"
+                "或模型返回格式异常。可以尝试重新框选更小、更清晰的文字区域，"
+                "或更换支持视觉理解的模型。"
             )
         for block in result.blocks:
             self._log(
@@ -407,6 +408,7 @@ class ClientController:
         error_suffix = (
             f"，错误类型={diagnostics.error_type}" if diagnostics.error_type else ""
         )
+        final_success = "是"
         return (
             "翻译诊断："
             f"provider={diagnostics.provider}，"
@@ -414,7 +416,9 @@ class ClientController:
             f"真实 API={real_api}，"
             f"文本块={diagnostics.block_count}，"
             f"解析={diagnostics.parser_mode}{fallback}"
-            f"{error_suffix}。"
+            f"{error_suffix}，"
+            f"重试={diagnostics.retry_count} 次，"
+            f"最终成功={final_success}。"
         )
 
     @staticmethod

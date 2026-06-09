@@ -57,6 +57,9 @@ def test_translate_image_returns_mock_blocks_with_image_dimensions():
         "parser_fallback_used": False,
         "parser_mode": "mock",
         "error_type": None,
+        "retry_count": 0,
+        "retry_succeeded": False,
+        "zero_blocks": False,
     }
 
 

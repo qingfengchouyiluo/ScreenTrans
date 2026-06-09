@@ -44,6 +44,9 @@ def test_translation_api_client_uploads_screenshot_and_parses_blocks():
                     "parser_fallback_used": True,
                     "parser_mode": "markdown_fence",
                     "error_type": None,
+                    "retry_count": 1,
+                    "retry_succeeded": True,
+                    "zero_blocks": False,
                 },
             },
         )
@@ -80,6 +83,9 @@ def test_translation_api_client_uploads_screenshot_and_parses_blocks():
     assert result.diagnostics.parser_fallback_used is True
     assert result.diagnostics.parser_mode == "markdown_fence"
     assert result.diagnostics.error_type is None
+    assert result.diagnostics.retry_count == 1
+    assert result.diagnostics.retry_succeeded is True
+    assert result.diagnostics.zero_blocks is False
 
 
 def test_translation_api_client_raises_clear_error_for_server_failure():

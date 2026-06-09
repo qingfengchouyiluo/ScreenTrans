@@ -25,22 +25,26 @@ class FakeResponse:
 
 
 class FakeCompletions:
-    def __init__(self, response_content: str) -> None:
-        self.response_content = response_content
+    def __init__(self, response_content: str | list[str]) -> None:
+        if isinstance(response_content, str):
+            self.response_contents = [response_content]
+        else:
+            self.response_contents = list(response_content)
         self.calls: list[dict] = []
 
     def create(self, **kwargs):
         self.calls.append(kwargs)
-        return FakeResponse(self.response_content)
+        index = min(len(self.calls) - 1, len(self.response_contents) - 1)
+        return FakeResponse(self.response_contents[index])
 
 
 class FakeChat:
-    def __init__(self, response_content: str) -> None:
+    def __init__(self, response_content: str | list[str]) -> None:
         self.completions = FakeCompletions(response_content)
 
 
 class FakeOpenAIClient:
-    def __init__(self, response_content: str) -> None:
+    def __init__(self, response_content: str | list[str]) -> None:
         self.chat = FakeChat(response_content)
 
 
@@ -72,7 +76,7 @@ def make_uploaded_image() -> UploadedImage:
     )
 
 
-def make_provider(response_content: str) -> tuple[
+def make_provider(response_content: str | list[str]) -> tuple[
     OpenAICompatibleTranslationProvider,
     FakeOpenAIClient,
 ]:
@@ -160,6 +164,65 @@ def test_openai_compatible_provider_sends_image_and_parses_json_blocks():
     assert result.diagnostics.parser_fallback_used is False
     assert result.diagnostics.parser_mode == "strict_json"
     assert result.diagnostics.error_type is None
+    assert result.diagnostics.retry_count == 0
+    assert result.diagnostics.retry_succeeded is False
+    assert result.diagnostics.zero_blocks is False
+
+
+def test_openai_compatible_provider_retries_format_error_once_and_records_success():
+    provider, client = make_provider(
+        [
+            "not json",
+            json.dumps(
+                {
+                    "blocks": [
+                        {
+                            "bbox": [10, 20, 40, 12],
+                            "source_text": "Hello",
+                            "translated_text": "你好",
+                            "confidence": 0.9,
+                        }
+                    ]
+                }
+            ),
+        ]
+    )
+
+    result = provider.translate_image(
+        image=make_uploaded_image(),
+        target_language="zh-CN",
+        source_language="auto",
+    )
+
+    assert len(client.chat.completions.calls) == 2
+    retry_content = client.chat.completions.calls[1]["messages"][0]["content"]
+    assert retry_content[0]["type"] == "text"
+    assert "Retry after invalid model response" in retry_content[0]["text"]
+    assert "strict JSON only" in retry_content[0]["text"]
+    assert "local-reverse-key" not in retry_content[0]["text"]
+    assert result.blocks[0].translated_text == "你好"
+    assert result.diagnostics is not None
+    assert result.diagnostics.retry_count == 1
+    assert result.diagnostics.retry_succeeded is True
+    assert result.diagnostics.error_type is None
+
+
+def test_openai_compatible_provider_marks_zero_blocks_without_retrying():
+    provider, client = make_provider(json.dumps({"blocks": []}))
+
+    result = provider.translate_image(
+        image=make_uploaded_image(),
+        target_language="zh-CN",
+        source_language="auto",
+    )
+
+    assert len(client.chat.completions.calls) == 1
+    assert result.blocks == []
+    assert result.diagnostics is not None
+    assert result.diagnostics.block_count == 0
+    assert result.diagnostics.zero_blocks is True
+    assert result.diagnostics.retry_count == 0
+    assert result.diagnostics.retry_succeeded is False
 
 
 def test_openai_compatible_provider_accepts_json_inside_markdown_fence():
@@ -222,6 +285,7 @@ def test_openai_compatible_provider_raises_clear_error_for_bad_json():
         assert "provider=openai_compatible" in message
         assert "model=local-vision-model" in message
         assert "120 x 80" in message
+        assert "已重试 1 次，最终失败" in message
     else:
         raise AssertionError("Expected JSON parsing error")
 

@@ -48,32 +48,14 @@ class OpenAICompatibleTranslationProvider:
         source_language: str,
     ) -> TranslateImageResponse:
         try:
-            response = self._get_client().chat.completions.create(
-                model=self._config.model,
-                temperature=0,
-                response_format={"type": "json_object"},
-                messages=[
-                    {
-                        "role": "user",
-                        "content": [
-                            {
-                                "type": "text",
-                                "text": _build_prompt(
-                                    target_language=target_language,
-                                    source_language=source_language,
-                                    image_width=image.width,
-                                    image_height=image.height,
-                                ),
-                            },
-                            {
-                                "type": "image_url",
-                                "image_url": {
-                                    "url": _image_data_url(image),
-                                },
-                            },
-                        ],
-                    }
-                ],
+            response = self._create_completion(
+                image=image,
+                prompt=_build_prompt(
+                    target_language=target_language,
+                    source_language=source_language,
+                    image_width=image.width,
+                    image_height=image.height,
+                ),
             )
         except Exception as exc:
             error_type = _classify_openai_request_error(exc)
@@ -85,6 +67,9 @@ class OpenAICompatibleTranslationProvider:
                 parser_mode="request_error",
                 parser_fallback_used=False,
                 error_type=error_type,
+                retry_count=0,
+                retry_succeeded=False,
+                zero_blocks=False,
             )
             raise RuntimeError(
                 _append_error_diagnostics(
@@ -92,31 +77,53 @@ class OpenAICompatibleTranslationProvider:
                     config=self._config,
                     image=image,
                     error_type=error_type,
+                    retry_count=0,
+                    final_failure=False,
                 )
             ) from exc
 
+        retry_count = 0
+        retry_succeeded = False
         try:
             content = _extract_response_content(response)
             parse_result = _parse_json_content(content)
             blocks = _parse_blocks(parse_result.payload)
-        except RuntimeError as exc:
-            error_type = _classify_response_format_error(exc)
-            _log_translation_diagnostics(
-                config=self._config,
+        except RuntimeError as first_exc:
+            retry_count = 1
+            retry_response = self._retry_response_format_error(
                 image=image,
-                block_count=0,
-                parser_mode="response_format_error",
-                parser_fallback_used=False,
-                error_type=error_type,
+                target_language=target_language,
+                source_language=source_language,
+                first_error=first_exc,
             )
-            raise RuntimeError(
-                _append_error_diagnostics(
-                    str(exc),
+            try:
+                content = _extract_response_content(retry_response)
+                parse_result = _parse_json_content(content)
+                blocks = _parse_blocks(parse_result.payload)
+                retry_succeeded = True
+            except RuntimeError as second_exc:
+                error_type = _classify_response_format_error(second_exc)
+                _log_translation_diagnostics(
                     config=self._config,
                     image=image,
+                    block_count=0,
+                    parser_mode="response_format_error",
+                    parser_fallback_used=False,
                     error_type=error_type,
+                    retry_count=retry_count,
+                    retry_succeeded=False,
+                    zero_blocks=False,
                 )
-            ) from exc
+                raise RuntimeError(
+                    _append_error_diagnostics(
+                        str(second_exc),
+                        config=self._config,
+                        image=image,
+                        error_type=error_type,
+                        retry_count=retry_count,
+                        final_failure=True,
+                    )
+                ) from second_exc
 
         diagnostics = TranslationDiagnostics(
             provider="openai_compatible",
@@ -128,6 +135,9 @@ class OpenAICompatibleTranslationProvider:
             parser_fallback_used=parse_result.parser_fallback_used,
             parser_mode=parse_result.parser_mode,
             error_type=None,
+            retry_count=retry_count,
+            retry_succeeded=retry_succeeded,
+            zero_blocks=len(blocks) == 0,
         )
         _log_translation_diagnostics(
             config=self._config,
@@ -136,6 +146,9 @@ class OpenAICompatibleTranslationProvider:
             parser_mode=parse_result.parser_mode,
             parser_fallback_used=parse_result.parser_fallback_used,
             error_type=None,
+            retry_count=retry_count,
+            retry_succeeded=retry_succeeded,
+            zero_blocks=len(blocks) == 0,
         )
 
         return TranslateImageResponse(
@@ -147,6 +160,73 @@ class OpenAICompatibleTranslationProvider:
             blocks=blocks,
             diagnostics=diagnostics,
         )
+
+    def _create_completion(self, image: UploadedImage, prompt: str) -> Any:
+        return self._get_client().chat.completions.create(
+            model=self._config.model,
+            temperature=0,
+            response_format={"type": "json_object"},
+            messages=[
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": prompt,
+                        },
+                        {
+                            "type": "image_url",
+                            "image_url": {
+                                "url": _image_data_url(image),
+                            },
+                        },
+                    ],
+                }
+            ],
+        )
+
+    def _retry_response_format_error(
+        self,
+        image: UploadedImage,
+        target_language: str,
+        source_language: str,
+        first_error: RuntimeError,
+    ) -> Any:
+        try:
+            return self._create_completion(
+                image=image,
+                prompt=_build_retry_prompt(
+                    target_language=target_language,
+                    source_language=source_language,
+                    image_width=image.width,
+                    image_height=image.height,
+                    first_error=first_error,
+                ),
+            )
+        except Exception as exc:
+            error_type = _classify_openai_request_error(exc)
+            formatted_error = _format_openai_request_error(exc)
+            _log_translation_diagnostics(
+                config=self._config,
+                image=image,
+                block_count=0,
+                parser_mode="retry_request_error",
+                parser_fallback_used=False,
+                error_type=error_type,
+                retry_count=1,
+                retry_succeeded=False,
+                zero_blocks=False,
+            )
+            raise RuntimeError(
+                _append_error_diagnostics(
+                    str(formatted_error),
+                    config=self._config,
+                    image=image,
+                    error_type=error_type,
+                    retry_count=1,
+                    final_failure=True,
+                )
+            ) from exc
 
     def _get_client(self) -> Any:
         if self._client is not None:
@@ -194,6 +274,37 @@ def _build_prompt(
         '"translated_text":"...","confidence":0.0}]}. '
         "If no readable text is found, return exactly {\"blocks\":[]}."
     )
+
+
+def _build_retry_prompt(
+    target_language: str,
+    source_language: str,
+    image_width: int,
+    image_height: int,
+    first_error: RuntimeError,
+) -> str:
+    return (
+        "Retry after invalid model response. The previous response could not "
+        f"be parsed by ScreenTrans: {_format_retry_error(first_error)} "
+        "You must now return strict JSON only, with no Markdown, no code "
+        "fences, no prose, and no text outside the JSON object. "
+        "Return exactly one JSON object with this shape: "
+        '{"blocks":[{"bbox":[x,y,width,height],"source_text":"...",'
+        '"translated_text":"...","confidence":0.0}]}. '
+        "Every block must include bbox, source_text, translated_text, and "
+        "confidence. bbox must be four positive image-relative pixel values. "
+        "If no readable text is found, return exactly {\"blocks\":[]}. "
+        f"target language: {target_language}. "
+        f"source language: {source_language}. "
+        f"image_width={image_width}. image_height={image_height}."
+    )
+
+
+def _format_retry_error(exc: RuntimeError) -> str:
+    message = str(exc).strip()
+    if not message:
+        return exc.__class__.__name__
+    return message[:300]
 
 
 def _image_data_url(image: UploadedImage) -> str:
@@ -415,11 +526,14 @@ def _log_translation_diagnostics(
     parser_mode: str,
     parser_fallback_used: bool,
     error_type: str | None,
+    retry_count: int,
+    retry_succeeded: bool,
+    zero_blocks: bool,
 ) -> None:
     logger.info(
         "OpenAI-compatible translation diagnostics: provider=%s model=%s "
         "image=%sx%s block_count=%s parser_mode=%s parser_fallback=%s "
-        "error_type=%s",
+        "retry_count=%s retry_succeeded=%s zero_blocks=%s error_type=%s",
         "openai_compatible",
         config.model,
         image.width,
@@ -427,6 +541,9 @@ def _log_translation_diagnostics(
         block_count,
         parser_mode,
         parser_fallback_used,
+        retry_count,
+        retry_succeeded,
+        zero_blocks,
         error_type or "none",
     )
 
@@ -436,13 +553,20 @@ def _append_error_diagnostics(
     config: OpenAICompatibleProviderConfig,
     image: UploadedImage,
     error_type: str,
+    retry_count: int,
+    final_failure: bool,
 ) -> str:
+    retry_suffix = ""
+    if retry_count > 0:
+        final_text = "最终失败" if final_failure else "最终未完成"
+        retry_suffix = f"已重试 {retry_count} 次，{final_text}。"
     return (
         f"{message}"
         "诊断：provider=openai_compatible，"
         f"model={config.model}，真实 API=是，"
         f"图片={image.width} x {image.height}，"
         f"错误类型：{error_type}。"
+        f"{retry_suffix}"
     )
 
 
