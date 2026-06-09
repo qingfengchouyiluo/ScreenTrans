@@ -175,9 +175,10 @@ def test_main_window_home_status_cards_update_from_backend_health(tmp_path):
         assert window.home_page.isAncestorOf(window.home_real_api_value_label)
         assert window.home_page.isAncestorOf(window.home_request_id_value_label)
         assert window.home_connection_value_label.text() == "已连接"
-        assert window.home_provider_value_label.text() == "openai_compatible"
+        assert window.home_provider_value_label.text() == "OpenAI 兼容"
         assert window.home_real_api_value_label.text() == "是"
-        assert window.home_request_id_value_label.text() == "openai_compatible_123"
+        assert window.home_request_id_value_label.text().startswith("...")
+        assert window.home_request_id_value_label.text().endswith("ible_123")
         assert window.connection_label.text() == "已连接"
         assert window.provider_label.text() == "openai_compatible"
         assert window.real_api_label.text() == "是"
@@ -222,6 +223,68 @@ def test_main_window_home_quick_actions_are_clear_and_operable(tmp_path):
 
         assert actions == ["capture", "pin", "translate"]
         assert window.page_stack.currentWidget() is window.settings_page
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_main_window_home_uses_modern_workspace_layout(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.1.0",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=Path(tmp_path / "server.local.ps1"),
+        local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
+    )
+    window = ClientMainWindow(config)
+
+    try:
+        assert window.home_workspace_surface.objectName() == "WorkspaceSurface"
+        assert window.home_hero_panel.objectName() == "HeroPanel"
+        assert window.home_status_pill_label.objectName() == "HomeStatusPill"
+        assert window.home_status_pill_label.text() == "后端检查中"
+        assert window.home_status_grid.count() == 5
+        assert window.home_page_layout.contentsMargins().top() >= 40
+        assert window.home_workspace_surface.graphicsEffect() is not None
+        assert len(window.home_status_cards) == 5
+        for status_card in window.home_status_cards:
+            assert status_card.minimumWidth() == 136
+            assert status_card.minimumHeight() == 112
+            assert status_card.maximumWidth() == 136
+            assert status_card.maximumHeight() == 112
+        assert window.home_page.isAncestorOf(window.home_shortcut_label) is False
+        assert window.home_page.isAncestorOf(window.home_current_state_card) is False
+        assert window.home_page.isAncestorOf(window.setup_status_label) is False
+        assert window.home_page.isAncestorOf(window.home_language_value_label)
+        assert window.home_page.isAncestorOf(window.home_connection_value_label)
+        assert window.home_page.isAncestorOf(window.home_request_id_value_label)
+        assert window.home_command_strip.objectName() == "CommandStrip"
+        assert window.home_command_cards_layout.count() == 3
+        assert window.home_capture_action_card.objectName() == "CommandCardCapture"
+        assert window.home_pin_action_card.objectName() == "CommandCardPin"
+        assert window.home_translate_action_card.objectName() == "CommandCardTranslate"
+        assert window.home_capture_action_card.property("tone") == "blue"
+        assert window.home_pin_action_card.property("tone") == "blueMuted"
+        assert window.home_translate_action_card.property("tone") == "peach"
+        assert [label.property("iconName") for label in window.home_command_icon_labels] == [
+            "capture",
+            "pin",
+            "translate",
+        ]
+        assert all(not label.pixmap().isNull() for label in window.home_command_icon_labels)
+        assert window.home_hero_description_label.objectName() == "HeroDescription"
+        assert window.home_bottom_layout.count() == 2
+        assert window.home_hero_panel.isAncestorOf(window.setup_status_label) is False
+        assert window.home_capture_button.property("commandButton") is True
+        assert window.home_pin_button.property("commandButton") is True
+        assert window.home_translate_button.property("commandButton") is True
+        assert window.home_capture_action_card.minimumHeight() <= 140
+        assert window.home_pin_action_card.minimumHeight() <= 140
+        assert window.home_translate_action_card.minimumHeight() <= 140
     finally:
         window.close()
         app.processEvents()
