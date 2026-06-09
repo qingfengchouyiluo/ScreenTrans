@@ -1,11 +1,16 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
 import httpx
 
 from client.app.screenshot.capture import CapturedScreenshot
+from client.app.translation.image_optimizer import (
+    TranslationUploadImage,
+    prepare_translation_upload,
+)
 
 
 DEFAULT_TRANSLATION_TIMEOUT_SECONDS = 120.0
@@ -34,6 +39,21 @@ class TranslationDiagnostics:
     retry_count: int = 0
     retry_succeeded: bool = False
     zero_blocks: bool = False
+    original_image_width: int | None = None
+    original_image_height: int | None = None
+    upload_image_width: int | None = None
+    upload_image_height: int | None = None
+    original_image_bytes: int | None = None
+    upload_image_bytes: int | None = None
+    image_optimized: bool = False
+    image_optimization_error: str | None = None
+    client_prepare_ms: int | None = None
+    client_http_ms: int | None = None
+    client_total_ms: int | None = None
+    backend_total_ms: int | None = None
+    model_call_ms: int | None = None
+    parse_ms: int | None = None
+    retry_model_call_ms: int | None = None
 
 
 @dataclass(frozen=True)
@@ -87,13 +107,16 @@ class TranslationApiClient:
         target_language: str,
         client_version: str,
     ) -> TranslationResult:
+        total_started_at = time.perf_counter()
+        upload_image = prepare_translation_upload(screenshot)
+        http_started_at = time.perf_counter()
         try:
             response = self._http_client.post(
                 f"{self._backend_url}/v1/translate-image",
                 files={
                     "image": (
                         "screenshot.png",
-                        screenshot.png_bytes,
+                        upload_image.screenshot.png_bytes,
                         "image/png",
                     )
                 },
@@ -104,6 +127,7 @@ class TranslationApiClient:
                     "client_version": client_version,
                 },
             )
+            http_ms = _elapsed_ms(http_started_at)
         except httpx.TimeoutException as exc:
             raise RuntimeError(
                 f"翻译请求超过 {self._format_timeout_seconds()} 秒仍未完成。"
@@ -127,7 +151,13 @@ class TranslationApiClient:
                 "请确认后端服务正在运行最新版本。"
             ) from exc
 
-        return _parse_translation_result(payload)
+        result = _parse_translation_result(payload)
+        return _finalize_client_translation_result(
+            result,
+            upload_image=upload_image,
+            http_ms=http_ms,
+            total_ms=_elapsed_ms(total_started_at),
+        )
 
     def get_backend_health(self) -> BackendHealth:
         try:
@@ -207,6 +237,25 @@ def _parse_translation_diagnostics(value: Any) -> TranslationDiagnostics | None:
         retry_count=int(value.get("retry_count", 0)),
         retry_succeeded=bool(value.get("retry_succeeded", False)),
         zero_blocks=bool(value.get("zero_blocks", False)),
+        original_image_width=_optional_int(value.get("original_image_width")),
+        original_image_height=_optional_int(value.get("original_image_height")),
+        upload_image_width=_optional_int(value.get("upload_image_width")),
+        upload_image_height=_optional_int(value.get("upload_image_height")),
+        original_image_bytes=_optional_int(value.get("original_image_bytes")),
+        upload_image_bytes=_optional_int(value.get("upload_image_bytes")),
+        image_optimized=bool(value.get("image_optimized", False)),
+        image_optimization_error=(
+            None
+            if value.get("image_optimization_error") is None
+            else str(value.get("image_optimization_error"))
+        ),
+        client_prepare_ms=_optional_int(value.get("client_prepare_ms")),
+        client_http_ms=_optional_int(value.get("client_http_ms")),
+        client_total_ms=_optional_int(value.get("client_total_ms")),
+        backend_total_ms=_optional_int(value.get("backend_total_ms")),
+        model_call_ms=_optional_int(value.get("model_call_ms")),
+        parse_ms=_optional_int(value.get("parse_ms")),
+        retry_model_call_ms=_optional_int(value.get("retry_model_call_ms")),
     )
 
 
@@ -289,6 +338,103 @@ def _normalize_backend_error_detail(detail: str) -> str | None:
         )
 
     return None
+
+
+def _finalize_client_translation_result(
+    result: TranslationResult,
+    upload_image: TranslationUploadImage,
+    http_ms: int,
+    total_ms: int,
+) -> TranslationResult:
+    scaled_blocks = [
+        replace(
+            block,
+            bbox=_scale_bbox_to_original_image(
+                block.bbox,
+                upload_image=upload_image,
+            ),
+        )
+        for block in result.blocks
+    ]
+    diagnostics = _with_client_diagnostics(
+        result.diagnostics,
+        upload_image=upload_image,
+        http_ms=http_ms,
+        total_ms=total_ms,
+        block_count=len(scaled_blocks),
+    )
+    return replace(
+        result,
+        image_width=upload_image.original_width,
+        image_height=upload_image.original_height,
+        blocks=scaled_blocks,
+        diagnostics=diagnostics,
+    )
+
+
+def _scale_bbox_to_original_image(
+    bbox: list[int],
+    upload_image: TranslationUploadImage,
+) -> list[int]:
+    if (
+        upload_image.upload_width == upload_image.original_width
+        and upload_image.upload_height == upload_image.original_height
+    ):
+        return bbox
+
+    scale_x = upload_image.original_width / max(1, upload_image.upload_width)
+    scale_y = upload_image.original_height / max(1, upload_image.upload_height)
+    x = max(0, round(bbox[0] * scale_x))
+    y = max(0, round(bbox[1] * scale_y))
+    width = max(1, round(bbox[2] * scale_x))
+    height = max(1, round(bbox[3] * scale_y))
+    if x + width > upload_image.original_width:
+        width = max(1, upload_image.original_width - x)
+    if y + height > upload_image.original_height:
+        height = max(1, upload_image.original_height - y)
+    return [x, y, width, height]
+
+
+def _with_client_diagnostics(
+    diagnostics: TranslationDiagnostics | None,
+    upload_image: TranslationUploadImage,
+    http_ms: int,
+    total_ms: int,
+    block_count: int,
+) -> TranslationDiagnostics | None:
+    if diagnostics is None:
+        return None
+
+    return replace(
+        diagnostics,
+        image_width=upload_image.original_width,
+        image_height=upload_image.original_height,
+        block_count=block_count,
+        original_image_width=upload_image.original_width,
+        original_image_height=upload_image.original_height,
+        upload_image_width=upload_image.upload_width,
+        upload_image_height=upload_image.upload_height,
+        original_image_bytes=upload_image.original_bytes,
+        upload_image_bytes=upload_image.upload_bytes,
+        image_optimized=upload_image.image_optimized,
+        image_optimization_error=upload_image.error,
+        client_prepare_ms=upload_image.prepare_ms,
+        client_http_ms=http_ms,
+        client_total_ms=total_ms,
+    )
+
+
+def _optional_int(value: Any) -> int | None:
+    if value is None:
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _elapsed_ms(started_at: float) -> int:
+    return max(0, round((time.perf_counter() - started_at) * 1000))
 
 
 def _format_payload_error_field(exc: Exception) -> str:

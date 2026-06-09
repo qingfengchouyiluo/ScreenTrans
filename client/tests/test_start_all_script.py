@@ -36,6 +36,17 @@ def test_start_all_dry_run_skips_backend_when_port_is_open():
     assert "DryRun: would start client" in result.stdout
 
 
+def test_start_all_dry_run_restart_reports_process_cleanup():
+    port = _find_available_port()
+
+    result = _run_start_all("-BackendPort", str(port), "-Restart", "-DryRun")
+
+    assert result.returncode == 0
+    assert "DryRun: would stop local ScreenTrans client/backend processes" in result.stdout
+    assert "DryRun: would start backend" in result.stdout
+    assert "DryRun: would start client" in result.stdout
+
+
 def test_start_all_dry_run_reuses_venv_from_another_git_worktree(tmp_path):
     worktree_root = tmp_path / "ui worktree"
     main_root = tmp_path / "main checkout"

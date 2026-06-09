@@ -1,11 +1,21 @@
 from __future__ import annotations
 
+from io import BytesIO
+
 import pytest
 import httpx
+from PIL import Image
 
 from client.app.screenshot.capture import CapturedScreenshot, ScreenRegion
 from client.app.translation import client as client_module
 from client.app.translation.client import TranslationApiClient
+
+
+def make_png(width: int, height: int) -> bytes:
+    image = Image.new("RGB", (width, height), color=(255, 255, 255))
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+    return buffer.getvalue()
 
 
 def test_translation_api_client_uploads_screenshot_and_parses_blocks():
@@ -86,6 +96,92 @@ def test_translation_api_client_uploads_screenshot_and_parses_blocks():
     assert result.diagnostics.retry_count == 1
     assert result.diagnostics.retry_succeeded is True
     assert result.diagnostics.zero_blocks is False
+
+
+def test_translation_api_client_optimizes_large_upload_and_scales_bboxes():
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        uploaded_png = _extract_uploaded_png(request.content)
+        with Image.open(BytesIO(uploaded_png)) as image:
+            assert image.size == (1600, 900)
+
+        return httpx.Response(
+            200,
+            json={
+                "request_id": "openai_compatible_123",
+                "source_language": "auto",
+                "target_language": "zh-CN",
+                "image_width": 1600,
+                "image_height": 900,
+                "blocks": [
+                    {
+                        "id": "block-1",
+                        "bbox": [160, 90, 320, 180],
+                        "source_text": "Hello",
+                        "translated_text": "你好",
+                        "confidence": 0.99,
+                    }
+                ],
+                "diagnostics": {
+                    "provider": "openai_compatible",
+                    "model": "local-vision-model",
+                    "real_api": True,
+                    "image_width": 1600,
+                    "image_height": 900,
+                    "block_count": 1,
+                    "parser_fallback_used": False,
+                    "parser_mode": "strict_json",
+                    "error_type": None,
+                    "retry_count": 0,
+                    "retry_succeeded": False,
+                    "zero_blocks": False,
+                    "backend_total_ms": 2500,
+                    "model_call_ms": 2200,
+                    "parse_ms": 12,
+                },
+            },
+        )
+
+    api_client = TranslationApiClient(
+        backend_url="http://127.0.0.1:8000",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=0, y=0, width=3200, height=1800),
+        width=3200,
+        height=1800,
+        png_bytes=make_png(3200, 1800),
+    )
+
+    result = api_client.translate_image(
+        screenshot=screenshot,
+        target_language="zh-CN",
+        client_version="0.1.0",
+    )
+
+    assert requests[0].url == "http://127.0.0.1:8000/v1/translate-image"
+    assert result.image_width == 3200
+    assert result.image_height == 1800
+    assert result.blocks[0].bbox == [320, 180, 640, 360]
+    assert result.diagnostics is not None
+    assert result.diagnostics.image_width == 3200
+    assert result.diagnostics.image_height == 1800
+    assert result.diagnostics.original_image_width == 3200
+    assert result.diagnostics.original_image_height == 1800
+    assert result.diagnostics.upload_image_width == 1600
+    assert result.diagnostics.upload_image_height == 900
+    assert result.diagnostics.image_optimized is True
+    assert result.diagnostics.original_image_bytes == len(screenshot.png_bytes)
+    assert result.diagnostics.upload_image_bytes is not None
+    assert result.diagnostics.upload_image_bytes < len(screenshot.png_bytes)
+    assert result.diagnostics.client_prepare_ms is not None
+    assert result.diagnostics.client_http_ms is not None
+    assert result.diagnostics.client_total_ms is not None
+    assert result.diagnostics.backend_total_ms == 2500
+    assert result.diagnostics.model_call_ms == 2200
+    assert result.diagnostics.parse_ms == 12
 
 
 def test_translation_api_client_raises_clear_error_for_server_failure():
@@ -325,3 +421,11 @@ def test_translation_api_client_raises_clear_error_for_health_connection_failure
         assert "无法连接后端健康检查接口" in str(exc)
     else:
         raise AssertionError("Expected backend health connection failure")
+
+
+def _extract_uploaded_png(content: bytes) -> bytes:
+    start_marker = b"\x89PNG\r\n\x1a\n"
+    end_marker = b"IEND\xaeB`\x82"
+    start = content.index(start_marker)
+    end = content.index(end_marker, start) + len(end_marker)
+    return content[start:end]

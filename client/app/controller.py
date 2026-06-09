@@ -19,6 +19,7 @@ from client.app.translation.worker import TranslationTaskRunner
 
 
 logger = logging.getLogger(__name__)
+_SLOW_TRANSLATION_MS = 15_000
 
 
 class ManualSelectionSession(Protocol):
@@ -236,6 +237,7 @@ class ClientController:
         )
         self._set_status(message)
         self._log(message)
+        self._log("将自动优化上传图片；翻译完成后会显示图片体积、总耗时和模型耗时。")
 
         def run_translation() -> TranslationResult:
             return self._translation_client.translate_image(
@@ -280,7 +282,10 @@ class ClientController:
         self._set_status(summary)
         self._log(summary)
         if result.diagnostics is not None:
-            self._log(self._format_translation_diagnostics(result.diagnostics))
+            self._log(self._format_extended_translation_diagnostics(result.diagnostics))
+            slow_guidance = self._format_slow_translation_guidance(result.diagnostics)
+            if slow_guidance is not None:
+                self._log(slow_guidance)
         if not result.blocks:
             self._log(
                 "未识别到文本块：可能是截图区域没有文字、模型不支持图片理解，"
@@ -420,6 +425,113 @@ class ClientController:
             f"重试={diagnostics.retry_count} 次，"
             f"最终成功={final_success}。"
         )
+
+    @staticmethod
+    def _format_extended_translation_diagnostics(
+        diagnostics: TranslationDiagnostics,
+    ) -> str:
+        real_api = "是" if diagnostics.real_api else "否"
+        fallback = "（容错）" if diagnostics.parser_fallback_used else ""
+        error_suffix = (
+            f"，错误类型={diagnostics.error_type}" if diagnostics.error_type else ""
+        )
+        return (
+            "翻译诊断："
+            f"provider={diagnostics.provider}，"
+            f"模型={diagnostics.model}，"
+            f"真实 API={real_api}，"
+            f"文本块={diagnostics.block_count}，"
+            f"解析={diagnostics.parser_mode}{fallback}"
+            f"{error_suffix}，"
+            f"重试={diagnostics.retry_count} 次，"
+            "最终成功=是。"
+            f"{ClientController._format_translation_image_diagnostics(diagnostics)}"
+            f"{ClientController._format_translation_timing_diagnostics(diagnostics)}"
+        )
+
+    @staticmethod
+    def _format_translation_image_diagnostics(
+        diagnostics: TranslationDiagnostics,
+    ) -> str:
+        if diagnostics.upload_image_width is None or diagnostics.upload_image_height is None:
+            return ""
+
+        original_size = (
+            f"{diagnostics.original_image_width or diagnostics.image_width} x "
+            f"{diagnostics.original_image_height or diagnostics.image_height}"
+        )
+        upload_size = (
+            f"{diagnostics.upload_image_width} x {diagnostics.upload_image_height}"
+        )
+        original_bytes = ClientController._format_bytes(
+            diagnostics.original_image_bytes
+        )
+        upload_bytes = ClientController._format_bytes(diagnostics.upload_image_bytes)
+        optimized = "是" if diagnostics.image_optimized else "否"
+        error_suffix = (
+            f"，压缩异常={diagnostics.image_optimization_error}"
+            if diagnostics.image_optimization_error
+            else ""
+        )
+        return (
+            f"图片：原图={original_size} / {original_bytes}，"
+            f"上传={upload_size} / {upload_bytes}，已优化={optimized}{error_suffix}。"
+        )
+
+    @staticmethod
+    def _format_translation_timing_diagnostics(
+        diagnostics: TranslationDiagnostics,
+    ) -> str:
+        timing_parts = [
+            ("总耗时", diagnostics.client_total_ms),
+            ("准备", diagnostics.client_prepare_ms),
+            ("HTTP/上传", diagnostics.client_http_ms),
+            ("后端", diagnostics.backend_total_ms),
+            ("模型", diagnostics.model_call_ms),
+            ("解析", diagnostics.parse_ms),
+            ("重试模型", diagnostics.retry_model_call_ms),
+        ]
+        formatted = [
+            f"{label}={ClientController._format_duration_ms(value)}"
+            for label, value in timing_parts
+            if value is not None
+        ]
+        if not formatted:
+            return ""
+
+        return f"耗时：{'，'.join(formatted)}。"
+
+    @staticmethod
+    def _format_slow_translation_guidance(
+        diagnostics: TranslationDiagnostics,
+    ) -> str | None:
+        total_ms = diagnostics.client_total_ms or diagnostics.backend_total_ms or 0
+        if total_ms < _SLOW_TRANSLATION_MS:
+            return None
+
+        return (
+            "本次翻译耗时较长："
+            f"{ClientController._format_duration_ms(total_ms)}。"
+            "可以尝试截取更小的文字区域，或在 API 配置里切换响应更快的模型。"
+        )
+
+    @staticmethod
+    def _format_duration_ms(value: int | None) -> str:
+        if value is None:
+            return "-"
+        if value < 1000:
+            return f"{value} ms"
+        return f"{value / 1000:.1f} s"
+
+    @staticmethod
+    def _format_bytes(value: int | None) -> str:
+        if value is None:
+            return "-"
+        if value < 1024:
+            return f"{value} B"
+        if value < 1024 * 1024:
+            return f"{value / 1024:.1f} KB"
+        return f"{value / (1024 * 1024):.1f} MB"
 
     @staticmethod
     def _format_exception(exc: Exception) -> str:

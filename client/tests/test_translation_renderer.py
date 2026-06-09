@@ -217,7 +217,7 @@ def test_render_plan_keeps_body_font_sizes_consistent():
     font_sizes = [item.layout.font_size for item in plan]
 
     assert max(font_sizes) - min(font_sizes) <= 4
-    assert max(font_sizes) <= 20
+    assert max(font_sizes) <= 22
     assert min(font_sizes) >= 12
 
 
@@ -258,6 +258,73 @@ def test_render_plan_expands_short_body_blocks_before_shrinking_font():
 
     assert plan[1].layout.font_size >= plan[0].layout.font_size - 1
     assert plan[1].height > 20
+
+
+def test_render_plan_keeps_terminal_line_font_near_source_height():
+    screenshot = make_screenshot(420, 120, color=(12, 12, 12))
+    image = Image.open(BytesIO(screenshot.png_bytes)).convert("RGB")
+    result = TranslationResult(
+        request_id="mock_123",
+        source_language="auto",
+        target_language="zh-CN",
+        image_width=420,
+        image_height=120,
+        blocks=[
+            TranslationBlock(
+                id="block-1",
+                bbox=[20, 20, 360, 18],
+                source_text="PS C:\\Users\\demo>",
+                translated_text="命令提示符路径",
+                confidence=0.99,
+            ),
+            TranslationBlock(
+                id="block-2",
+                bbox=[20, 46, 360, 18],
+                source_text="Restart mode stopped 2 processes.",
+                translated_text="重启模式已停止 2 个进程。",
+                confidence=0.99,
+            ),
+        ],
+    )
+
+    plan = renderer_module._build_render_plan(image, result)
+    font_sizes = [item.layout.font_size for item in plan]
+
+    assert min(font_sizes) >= 13
+    assert max(font_sizes) <= 16
+
+
+def test_render_plan_merges_tightly_adjacent_paragraph_lines():
+    screenshot = make_screenshot(520, 160, color=(248, 248, 248))
+    image = Image.open(BytesIO(screenshot.png_bytes)).convert("RGB")
+    result = TranslationResult(
+        request_id="mock_123",
+        source_language="auto",
+        target_language="zh-CN",
+        image_width=520,
+        image_height=160,
+        blocks=[
+            TranslationBlock(
+                id="block-1",
+                bbox=[24, 24, 420, 18],
+                source_text="This is the first source line.",
+                translated_text="这是第一行译文",
+                confidence=0.99,
+            ),
+            TranslationBlock(
+                id="block-2",
+                bbox=[24, 43, 420, 18],
+                source_text="This is the second source line.",
+                translated_text="这是第二行译文",
+                confidence=0.99,
+            ),
+        ],
+    )
+
+    plan = renderer_module._build_render_plan(image, result)
+
+    assert len(plan) == 1
+    assert len(plan[0].layout.lines) >= 2
 
 
 def test_text_layout_uses_readable_body_line_height():
@@ -303,11 +370,10 @@ def test_renderer_softens_overlay_edges():
     rendered = TranslationOverlayRenderer().render(screenshot, result)
 
     output = Image.open(BytesIO(rendered.png_bytes)).convert("RGB")
-    outer_edge_pixel = output.getpixel((7, 20))
+    cleaned_residue_pixel = output.getpixel((7, 20))
     inner_edge_pixel = output.getpixel((8, 20))
     center_pixel = output.getpixel((25, 20))
-    assert outer_edge_pixel != (245, 245, 245)
-    assert outer_edge_pixel != center_pixel
+    assert cleaned_residue_pixel == center_pixel
     assert inner_edge_pixel == center_pixel
     assert center_pixel[0] > 240
     assert center_pixel[1] > 240

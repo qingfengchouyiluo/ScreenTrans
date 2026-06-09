@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import time
 from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
@@ -47,6 +48,7 @@ class OpenAICompatibleTranslationProvider:
         target_language: str,
         source_language: str,
     ) -> TranslateImageResponse:
+        model_started_at = time.perf_counter()
         try:
             response = self._create_completion(
                 image=image,
@@ -57,7 +59,9 @@ class OpenAICompatibleTranslationProvider:
                     image_height=image.height,
                 ),
             )
+            model_call_ms = _elapsed_ms(model_started_at)
         except Exception as exc:
+            model_call_ms = _elapsed_ms(model_started_at)
             error_type = _classify_openai_request_error(exc)
             formatted_error = _format_openai_request_error(exc)
             _log_translation_diagnostics(
@@ -70,6 +74,7 @@ class OpenAICompatibleTranslationProvider:
                 retry_count=0,
                 retry_succeeded=False,
                 zero_blocks=False,
+                model_call_ms=model_call_ms,
             )
             raise RuntimeError(
                 _append_error_diagnostics(
@@ -84,24 +89,31 @@ class OpenAICompatibleTranslationProvider:
 
         retry_count = 0
         retry_succeeded = False
+        retry_model_call_ms: int | None = None
+        parse_started_at = time.perf_counter()
         try:
             content = _extract_response_content(response)
             parse_result = _parse_json_content(content)
             blocks = _parse_blocks(parse_result.payload)
+            parse_ms = _elapsed_ms(parse_started_at)
         except RuntimeError as first_exc:
+            parse_ms = _elapsed_ms(parse_started_at)
             retry_count = 1
-            retry_response = self._retry_response_format_error(
+            retry_response, retry_model_call_ms = self._retry_response_format_error(
                 image=image,
                 target_language=target_language,
                 source_language=source_language,
                 first_error=first_exc,
             )
+            retry_parse_started_at = time.perf_counter()
             try:
                 content = _extract_response_content(retry_response)
                 parse_result = _parse_json_content(content)
                 blocks = _parse_blocks(parse_result.payload)
+                parse_ms += _elapsed_ms(retry_parse_started_at)
                 retry_succeeded = True
             except RuntimeError as second_exc:
+                parse_ms += _elapsed_ms(retry_parse_started_at)
                 error_type = _classify_response_format_error(second_exc)
                 _log_translation_diagnostics(
                     config=self._config,
@@ -113,6 +125,9 @@ class OpenAICompatibleTranslationProvider:
                     retry_count=retry_count,
                     retry_succeeded=False,
                     zero_blocks=False,
+                    model_call_ms=model_call_ms,
+                    parse_ms=parse_ms,
+                    retry_model_call_ms=retry_model_call_ms,
                 )
                 raise RuntimeError(
                     _append_error_diagnostics(
@@ -138,6 +153,9 @@ class OpenAICompatibleTranslationProvider:
             retry_count=retry_count,
             retry_succeeded=retry_succeeded,
             zero_blocks=len(blocks) == 0,
+            model_call_ms=model_call_ms,
+            parse_ms=parse_ms,
+            retry_model_call_ms=retry_model_call_ms,
         )
         _log_translation_diagnostics(
             config=self._config,
@@ -149,6 +167,9 @@ class OpenAICompatibleTranslationProvider:
             retry_count=retry_count,
             retry_succeeded=retry_succeeded,
             zero_blocks=len(blocks) == 0,
+            model_call_ms=model_call_ms,
+            parse_ms=parse_ms,
+            retry_model_call_ms=retry_model_call_ms,
         )
 
         return TranslateImageResponse(
@@ -191,9 +212,10 @@ class OpenAICompatibleTranslationProvider:
         target_language: str,
         source_language: str,
         first_error: RuntimeError,
-    ) -> Any:
+    ) -> tuple[Any, int]:
+        retry_started_at = time.perf_counter()
         try:
-            return self._create_completion(
+            response = self._create_completion(
                 image=image,
                 prompt=_build_retry_prompt(
                     target_language=target_language,
@@ -203,7 +225,9 @@ class OpenAICompatibleTranslationProvider:
                     first_error=first_error,
                 ),
             )
+            return response, _elapsed_ms(retry_started_at)
         except Exception as exc:
+            retry_model_call_ms = _elapsed_ms(retry_started_at)
             error_type = _classify_openai_request_error(exc)
             formatted_error = _format_openai_request_error(exc)
             _log_translation_diagnostics(
@@ -216,6 +240,7 @@ class OpenAICompatibleTranslationProvider:
                 retry_count=1,
                 retry_succeeded=False,
                 zero_blocks=False,
+                retry_model_call_ms=retry_model_call_ms,
             )
             raise RuntimeError(
                 _append_error_diagnostics(
@@ -529,11 +554,15 @@ def _log_translation_diagnostics(
     retry_count: int,
     retry_succeeded: bool,
     zero_blocks: bool,
+    model_call_ms: int | None = None,
+    parse_ms: int | None = None,
+    retry_model_call_ms: int | None = None,
 ) -> None:
     logger.info(
         "OpenAI-compatible translation diagnostics: provider=%s model=%s "
         "image=%sx%s block_count=%s parser_mode=%s parser_fallback=%s "
-        "retry_count=%s retry_succeeded=%s zero_blocks=%s error_type=%s",
+        "retry_count=%s retry_succeeded=%s zero_blocks=%s "
+        "model_call_ms=%s parse_ms=%s retry_model_call_ms=%s error_type=%s",
         "openai_compatible",
         config.model,
         image.width,
@@ -544,6 +573,9 @@ def _log_translation_diagnostics(
         retry_count,
         retry_succeeded,
         zero_blocks,
+        model_call_ms,
+        parse_ms,
+        retry_model_call_ms,
         error_type or "none",
     )
 
@@ -568,6 +600,10 @@ def _append_error_diagnostics(
         f"错误类型：{error_type}。"
         f"{retry_suffix}"
     )
+
+
+def _elapsed_ms(started_at: float) -> int:
+    return max(0, round((time.perf_counter() - started_at) * 1000))
 
 
 def _classify_response_format_error(exc: RuntimeError) -> str:

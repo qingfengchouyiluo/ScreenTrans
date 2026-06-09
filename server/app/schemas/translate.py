@@ -24,6 +24,21 @@ class TranslationDiagnostics(BaseModel):
     retry_count: int = 0
     retry_succeeded: bool = False
     zero_blocks: bool = False
+    original_image_width: int | None = None
+    original_image_height: int | None = None
+    upload_image_width: int | None = None
+    upload_image_height: int | None = None
+    original_image_bytes: int | None = None
+    upload_image_bytes: int | None = None
+    image_optimized: bool = False
+    image_optimization_error: str | None = None
+    client_prepare_ms: int | None = None
+    client_http_ms: int | None = None
+    client_total_ms: int | None = None
+    backend_total_ms: int | None = None
+    model_call_ms: int | None = None
+    parse_ms: int | None = None
+    retry_model_call_ms: int | None = None
 
 
 class TranslateImageResponse(BaseModel):

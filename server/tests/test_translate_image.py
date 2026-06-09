@@ -47,20 +47,22 @@ def test_translate_image_returns_mock_blocks_with_image_dimensions():
             "confidence": 0.99,
         }
     ]
-    assert payload["diagnostics"] == {
-        "provider": "mock",
-        "model": "mock",
-        "real_api": False,
-        "image_width": 120,
-        "image_height": 80,
-        "block_count": 1,
-        "parser_fallback_used": False,
-        "parser_mode": "mock",
-        "error_type": None,
-        "retry_count": 0,
-        "retry_succeeded": False,
-        "zero_blocks": False,
-    }
+    diagnostics = payload["diagnostics"]
+    assert diagnostics["provider"] == "mock"
+    assert diagnostics["model"] == "mock"
+    assert diagnostics["real_api"] is False
+    assert diagnostics["image_width"] == 120
+    assert diagnostics["image_height"] == 80
+    assert diagnostics["block_count"] == 1
+    assert diagnostics["parser_fallback_used"] is False
+    assert diagnostics["parser_mode"] == "mock"
+    assert diagnostics["error_type"] is None
+    assert diagnostics["retry_count"] == 0
+    assert diagnostics["retry_succeeded"] is False
+    assert diagnostics["zero_blocks"] is False
+    assert isinstance(diagnostics["backend_total_ms"], int)
+    assert diagnostics["model_call_ms"] == 0
+    assert diagnostics["parse_ms"] == 0
 
 
 def test_translate_image_rejects_invalid_image_upload():

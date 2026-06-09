@@ -50,5 +50,8 @@ class MockTranslationProvider:
                 retry_count=0,
                 retry_succeeded=False,
                 zero_blocks=False,
+                model_call_ms=0,
+                parse_ms=0,
+                retry_model_call_ms=None,
             ),
         )

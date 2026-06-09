@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -12,7 +12,8 @@ from client.app.screenshot.capture import CapturedScreenshot
 from client.app.translation.client import TranslationResult
 
 
-_OVERLAY_PADDING = 2
+_OVERLAY_PADDING = 4
+_EDGE_BLEND_RADIUS = 2
 
 
 class TranslationRenderer(Protocol):
@@ -42,10 +43,7 @@ class TranslationOverlayRenderer:
                 item.background,
             )
             text_x = item.x + item.layout.margin
-            text_y = item.y + max(
-                item.layout.margin,
-                (item.height - item.layout.total_height) // 2,
-            )
+            text_y = item.y + _text_top_offset(item)
             for line in item.layout.lines:
                 draw.text(
                     (text_x, text_y),
@@ -94,10 +92,12 @@ def _pad_bbox(
 @dataclass(frozen=True)
 class _PreparedBlock:
     text: str
+    source_text: str
     x: int
     y: int
     width: int
     height: int
+    text_height: int
     background: tuple[int, int, int]
 
 
@@ -107,6 +107,7 @@ class _RenderPlanItem:
     y: int
     width: int
     height: int
+    original_height: int
     background: tuple[int, int, int]
     text_color: tuple[int, int, int]
     layout: "_TextLayout"
@@ -132,6 +133,18 @@ class _TextLayout:
         return len(self.lines) * self.line_height
 
 
+def _text_top_offset(item: _RenderPlanItem) -> int:
+    if item.height > item.original_height + item.layout.margin * 2:
+        return item.layout.margin
+    if len(item.layout.lines) > 1:
+        return item.layout.margin
+
+    return max(
+        item.layout.margin,
+        (item.height - item.layout.total_height) // 2,
+    )
+
+
 def _build_render_plan(
     image: Image.Image,
     result: TranslationResult,
@@ -142,6 +155,7 @@ def _build_render_plan(
         if width <= 0 or height <= 0:
             continue
 
+        text_height = height
         x, y, width, height = _pad_bbox(
             x,
             y,
@@ -154,15 +168,18 @@ def _build_render_plan(
         prepared_blocks.append(
             _PreparedBlock(
                 text=block.translated_text,
+                source_text=block.source_text,
                 x=x,
                 y=y,
                 width=width,
                 height=height,
+                text_height=text_height,
                 background=_sample_background_color(image, x, y, width, height),
             )
         )
 
     prepared_blocks.sort(key=lambda block: (block.y, block.x))
+    prepared_blocks = _merge_adjacent_blocks(prepared_blocks)
     body_font_size = _choose_body_font_size(prepared_blocks)
     plan: list[_RenderPlanItem] = []
     for index, block in enumerate(prepared_blocks):
@@ -183,6 +200,7 @@ def _build_render_plan(
                 y=block.y,
                 width=block.width,
                 height=item_height,
+                original_height=block.height,
                 background=block.background,
                 text_color=_contrast_text_color(block.background),
                 layout=layout,
@@ -191,18 +209,147 @@ def _build_render_plan(
     return plan
 
 
+def _merge_adjacent_blocks(blocks: list[_PreparedBlock]) -> list[_PreparedBlock]:
+    if len(blocks) < 2:
+        return blocks
+
+    horizontally_merged = _merge_blocks_by_predicate(blocks, _can_merge_horizontally)
+    return _merge_blocks_by_predicate(horizontally_merged, _can_merge_vertically)
+
+
+def _merge_blocks_by_predicate(
+    blocks: Sequence[_PreparedBlock],
+    predicate,
+) -> list[_PreparedBlock]:
+    merged: list[_PreparedBlock] = []
+    for block in blocks:
+        if merged and predicate(merged[-1], block):
+            merged[-1] = _merge_two_blocks(merged[-1], block)
+            continue
+
+        merged.append(block)
+    return merged
+
+
+def _can_merge_horizontally(left: _PreparedBlock, right: _PreparedBlock) -> bool:
+    if not _similar_background(left.background, right.background):
+        return False
+
+    vertical_overlap = _overlap_1d(
+        left.y,
+        left.y + left.height,
+        right.y,
+        right.y + right.height,
+    )
+    if vertical_overlap < min(left.height, right.height) * 0.55:
+        return False
+
+    horizontal_gap = right.x - (left.x + left.width)
+    return 0 <= horizontal_gap <= max(10, min(left.height, right.height))
+
+
+def _can_merge_vertically(top: _PreparedBlock, bottom: _PreparedBlock) -> bool:
+    if not _similar_background(top.background, bottom.background):
+        return False
+
+    horizontal_overlap = _overlap_1d(
+        top.x,
+        top.x + top.width,
+        bottom.x,
+        bottom.x + bottom.width,
+    )
+    if horizontal_overlap < min(top.width, bottom.width) * 0.55:
+        return False
+
+    vertical_gap = bottom.y - (top.y + top.height)
+    max_gap = max(4, min(8, round(min(top.height, bottom.height) * 0.35)))
+    max_overlap = max(2, round(min(top.height, bottom.height) * 0.5))
+    return -max_overlap <= vertical_gap <= max_gap
+
+
+def _merge_two_blocks(first: _PreparedBlock, second: _PreparedBlock) -> _PreparedBlock:
+    x = min(first.x, second.x)
+    y = min(first.y, second.y)
+    right = max(first.x + first.width, second.x + second.width)
+    bottom = max(first.y + first.height, second.y + second.height)
+    joiner = "\n" if second.y > first.y + first.height * 0.45 else " "
+    text_height = (
+        first.text_height + second.text_height
+        if joiner == "\n"
+        else max(first.text_height, second.text_height)
+    )
+    return _PreparedBlock(
+        text=_join_text(first.text, second.text, joiner),
+        source_text=_join_text(first.source_text, second.source_text, joiner),
+        x=x,
+        y=y,
+        width=right - x,
+        height=bottom - y,
+        text_height=text_height,
+        background=_average_color(first.background, second.background),
+    )
+
+
+def _join_text(first: str, second: str, joiner: str) -> str:
+    left = first.strip()
+    right = second.strip()
+    if not left:
+        return right
+    if not right:
+        return left
+    return f"{left}{joiner}{right}"
+
+
+def _overlap_1d(left_start: int, left_end: int, right_start: int, right_end: int) -> int:
+    return max(0, min(left_end, right_end) - max(left_start, right_start))
+
+
+def _similar_background(
+    first: tuple[int, int, int],
+    second: tuple[int, int, int],
+) -> bool:
+    return sum(abs(first[index] - second[index]) for index in range(3)) <= 42
+
+
+def _average_color(
+    first: tuple[int, int, int],
+    second: tuple[int, int, int],
+) -> tuple[int, int, int]:
+    return (
+        round((first[0] + second[0]) / 2),
+        round((first[1] + second[1]) / 2),
+        round((first[2] + second[2]) / 2),
+    )
+
+
 def _choose_body_font_size(blocks: list[_PreparedBlock]) -> int:
     if not blocks:
         return 16
 
-    heights = sorted(block.height for block in blocks)
-    middle = len(heights) // 2
-    if len(heights) % 2 == 0:
-        median_height = (heights[middle - 1] + heights[middle]) / 2
+    line_heights = sorted(_estimated_source_line_height(block) for block in blocks)
+    middle = len(line_heights) // 2
+    if len(line_heights) % 2 == 0:
+        median_height = (line_heights[middle - 1] + line_heights[middle]) / 2
     else:
-        median_height = float(heights[middle])
+        median_height = float(line_heights[middle])
 
-    return max(12, min(18, round(median_height / 4)))
+    return max(12, min(20, round(median_height * 0.78)))
+
+
+def _estimated_source_line_height(block: _PreparedBlock) -> float:
+    line_count = max(
+        _explicit_line_count(block.source_text),
+        _explicit_line_count(block.text),
+        1,
+    )
+    return max(1.0, block.text_height / line_count)
+
+
+def _explicit_line_count(text: str) -> int:
+    stripped = text.strip()
+    if not stripped:
+        return 1
+    return max(1, len(stripped.splitlines()))
 
 
 def _max_expanded_block_height(
@@ -219,7 +366,10 @@ def _max_expanded_block_height(
             break
 
     gap_limit = max(block.height, next_top - block.y - 4)
-    expansion_limit = max(block.height, block.height * 3)
+    expansion_limit = max(
+        block.height,
+        min(block.height * 6, block.height + 180),
+    )
     return min(image_limit, gap_limit, expansion_limit)
 
 
@@ -487,11 +637,10 @@ def _blend_outer_overlay_edge(
     height: int,
     background: tuple[int, int, int],
 ) -> None:
-    alpha = 0.35
-    left = max(0, x - 1)
-    top = max(0, y - 1)
-    right = min(image.width, x + width + 1)
-    bottom = min(image.height, y + height + 1)
+    left = max(0, x - _EDGE_BLEND_RADIUS)
+    top = max(0, y - _EDGE_BLEND_RADIUS)
+    right = min(image.width, x + width + _EDGE_BLEND_RADIUS)
+    bottom = min(image.height, y + height + _EDGE_BLEND_RADIUS)
 
     for sample_y in range(top, bottom):
         for sample_x in range(left, right):
@@ -499,20 +648,39 @@ def _blend_outer_overlay_edge(
             if inside_bbox:
                 continue
 
-            near_edge = (
-                x - 1 <= sample_x <= x + width
-                and y - 1 <= sample_y <= y + height
-            )
-            if not near_edge:
+            distance = _distance_to_rect(sample_x, sample_y, x, y, width, height)
+            if distance > _EDGE_BLEND_RADIUS:
                 continue
 
             original = image.getpixel((sample_x, sample_y))
+            alpha = max(0.18, 0.48 * (1 - (distance - 1) / _EDGE_BLEND_RADIUS))
             blended = _blend_color(
                 (int(original[0]), int(original[1]), int(original[2])),
                 background,
                 alpha,
             )
             image.putpixel((sample_x, sample_y), blended)
+
+
+def _distance_to_rect(
+    point_x: int,
+    point_y: int,
+    x: int,
+    y: int,
+    width: int,
+    height: int,
+) -> int:
+    if x <= point_x < x + width:
+        dx = 0
+    else:
+        dx = min(abs(point_x - x), abs(point_x - (x + width - 1)))
+
+    if y <= point_y < y + height:
+        dy = 0
+    else:
+        dy = min(abs(point_y - y), abs(point_y - (y + height - 1)))
+
+    return max(dx, dy)
 
 
 def _blend_color(

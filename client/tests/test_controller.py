@@ -573,7 +573,8 @@ def test_translate_hotkey_starts_background_task_then_pins_result():
     assert pin_manager.pinned_screenshots == []
     assert len(translation_task_runner.jobs) == 1
     assert statuses[-1] == "正在翻译最近截图（原图）：120 x 80 px。"
-    assert messages[-1] == "正在翻译最近截图（原图）：120 x 80 px。"
+    assert messages[-2] == "正在翻译最近截图（原图）：120 x 80 px。"
+    assert messages[-1] == "将自动优化上传图片；翻译完成后会显示图片体积、总耗时和模型耗时。"
 
     translation_task_runner.complete_next()
 
@@ -725,6 +726,57 @@ def test_translate_hotkey_logs_guidance_when_no_text_blocks_returned():
         "或模型返回格式异常。可以尝试重新框选更小、更清晰的文字区域，"
         "或更换支持视觉理解的模型。"
     ) in messages
+
+
+def test_translate_hotkey_logs_timing_and_slow_guidance_after_success():
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=1, y=2, width=3200, height=1800),
+        width=3200,
+        height=1800,
+        png_bytes=b"png",
+    )
+    diagnostics = TranslationDiagnostics(
+        provider="openai_compatible",
+        model="local-vision-model",
+        real_api=True,
+        image_width=3200,
+        image_height=1800,
+        block_count=1,
+        parser_fallback_used=False,
+        parser_mode="strict_json",
+        error_type=None,
+        retry_count=1,
+        retry_succeeded=True,
+        zero_blocks=False,
+        original_image_width=3200,
+        original_image_height=1800,
+        upload_image_width=1600,
+        upload_image_height=900,
+        original_image_bytes=2_097_152,
+        upload_image_bytes=524_288,
+        image_optimized=True,
+        client_prepare_ms=120,
+        client_http_ms=18_500,
+        client_total_ms=18_700,
+        backend_total_ms=18_000,
+        model_call_ms=17_500,
+        parse_ms=30,
+        retry_model_call_ms=8_000,
+    )
+    translation_client = DiagnosticTranslationClient(diagnostics=diagnostics)
+    state = ClientState(latest_screenshot=screenshot)
+    messages: list[str] = []
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        translation_client=translation_client,
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+
+    assert any("图片：原图=3200 x 1800" in message for message in messages)
+    assert any("耗时：总耗时=18.7 s" in message for message in messages)
+    assert any("本次翻译耗时较长" in message for message in messages)
 
 
 def test_translate_hotkey_notifies_state_changed_after_rendering_result():

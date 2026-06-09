@@ -1,6 +1,7 @@
 param(
     [string]$BackendHost = "127.0.0.1",
     [int]$BackendPort = 8000,
+    [switch]$Restart,
     [switch]$DryRun
 )
 
@@ -87,6 +88,41 @@ function Test-TcpPortOpen {
     }
     finally {
         $Client.Close()
+    }
+}
+
+function Stop-LocalScreenTransProcesses {
+    if ($DryRun) {
+        Write-Host "DryRun: would stop local ScreenTrans client/backend processes"
+        return
+    }
+
+    $RootPattern = [regex]::Escape($Root)
+    $Targets = @(
+        Get-CimInstance Win32_Process |
+        Where-Object {
+            $_.CommandLine -and
+            $_.CommandLine -match $RootPattern -and
+            (
+                $_.CommandLine -match "client\.app\.main" -or
+                $_.CommandLine -match "server\.app\.main"
+            )
+        } |
+        Select-Object -ExpandProperty ProcessId
+    )
+
+    foreach ($ProcessId in $Targets) {
+        try {
+            Stop-Process -Id $ProcessId -Force -ErrorAction Stop
+        }
+        catch {
+            Write-Host ("Unable to stop process {0}: {1}" -f $ProcessId, $_.Exception.Message)
+        }
+    }
+
+    if ($Targets.Count -gt 0) {
+        Start-Sleep -Milliseconds 1000
+        Write-Host ("Restart mode stopped {0} local ScreenTrans process(es)." -f $Targets.Count)
     }
 }
 
@@ -288,6 +324,10 @@ function Start-Client {
 }
 
 Load-LocalServerConfig
+
+if ($Restart) {
+    Stop-LocalScreenTransProcesses
+}
 
 if (Test-TcpPortOpen -HostName $BackendHost -Port $BackendPort) {
     if ($DryRun) {

@@ -167,6 +167,9 @@ def test_openai_compatible_provider_sends_image_and_parses_json_blocks():
     assert result.diagnostics.retry_count == 0
     assert result.diagnostics.retry_succeeded is False
     assert result.diagnostics.zero_blocks is False
+    assert isinstance(result.diagnostics.model_call_ms, int)
+    assert isinstance(result.diagnostics.parse_ms, int)
+    assert result.diagnostics.retry_model_call_ms is None
 
 
 def test_openai_compatible_provider_retries_format_error_once_and_records_success():
@@ -205,6 +208,7 @@ def test_openai_compatible_provider_retries_format_error_once_and_records_succes
     assert result.diagnostics.retry_count == 1
     assert result.diagnostics.retry_succeeded is True
     assert result.diagnostics.error_type is None
+    assert isinstance(result.diagnostics.retry_model_call_ms, int)
 
 
 def test_openai_compatible_provider_marks_zero_blocks_without_retrying():
