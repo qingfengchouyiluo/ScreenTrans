@@ -638,6 +638,98 @@ def test_main_window_visual_hierarchy_uses_polished_card_surfaces(tmp_path):
         app.processEvents()
 
 
+def test_main_window_secondary_pages_share_polished_typeless_surfaces(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.1.0",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=Path(tmp_path / "server.local.ps1"),
+        local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
+    )
+    window = ClientMainWindow(config)
+    actions: list[str] = []
+    window.pin_latest_requested.connect(lambda: actions.append("pin"))
+
+    try:
+        assert window.history_surface.objectName() == "PageSurface"
+        assert window.history_surface.graphicsEffect() is not None
+        assert window.history_empty_card.objectName() == "EmptyStateCard"
+        assert "暂无记录" in window.history_empty_title_label.text()
+        assert window.history_repin_latest_button.text() == "重新贴图"
+        assert window.history_repin_latest_button.property("commandButton") is True
+        window.history_repin_latest_button.click()
+        assert actions == ["pin"]
+
+        assert window.pinboard_surface.objectName() == "PageSurface"
+        assert window.pinboard_surface.graphicsEffect() is not None
+        assert window.pinboard_actions_card.objectName() == "PinboardActionCard"
+        assert window.pinboard_repin_button.property("commandButton") is True
+        assert window.pinboard_translate_button.property("commandButton") is True
+        assert window.pinboard_close_all_button.property("commandButton") is True
+        assert len(window.pinboard_metric_blocks) == 4
+        assert all(block.objectName() == "MetricBlock" for block in window.pinboard_metric_blocks)
+
+        assert window.settings_surface.objectName() == "PageSurface"
+        assert window.settings_surface.graphicsEffect() is not None
+        assert window.settings_scroll_area.widgetResizable() is True
+        assert window.settings_helper_card.objectName() == "SettingsHelperCard"
+        for group in (
+            window.translation_group,
+            window.hotkey_group,
+            window.api_group,
+            window.backend_group,
+        ):
+            assert group.property("settingSection") is True
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_main_window_history_cards_use_refined_actions_and_feedback(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.1.0",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=Path(tmp_path / "server.local.ps1"),
+        local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
+        translation_history=[
+            TranslationHistoryEntry(
+                created_at="2026-06-08T09:30:00+00:00",
+                target_language="zh-CN",
+                request_id="request_latest",
+                image_width=120,
+                image_height=80,
+                block_count=2,
+                summary="最新译文摘要",
+            )
+        ],
+    )
+    window = ClientMainWindow(config)
+
+    try:
+        assert window.history_empty_card.isVisible() is False
+        assert len(window.history_row_cards) == 1
+        assert window.history_row_cards[0].objectName() == "HistoryCard"
+        assert window.history_copy_buttons[0].property("commandButton") is True
+        assert window.copy_latest_translation_button.property("commandButton") is True
+
+        window.history_copy_buttons[0].click()
+
+        assert QApplication.clipboard().text() == "最新译文摘要"
+        assert "request_latest" in window.history_copy_feedback_label.text()
+    finally:
+        window.close()
+        app.processEvents()
+
+
 def test_main_window_settings_page_has_clear_section_intro_and_spacing(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(

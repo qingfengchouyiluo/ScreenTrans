@@ -231,9 +231,9 @@ class ClientMainWindow(QMainWindow):
         help_layout = QVBoxLayout()
         help_layout.addWidget(self.first_use_help_label)
         help_layout.addLayout(help_buttons_layout)
-        help_group = QGroupBox("首次使用提示")
-        help_group.setObjectName("SectionGroup")
-        help_group.setLayout(help_layout)
+        self.help_group = QGroupBox("首次使用提示")
+        self.help_group.setObjectName("SectionGroup")
+        self.help_group.setLayout(help_layout)
 
         backend_status_layout = QFormLayout()
         backend_status_layout.addRow("后端地址", self.backend_label)
@@ -272,7 +272,7 @@ class ClientMainWindow(QMainWindow):
             translation_group=self.translation_group,
             hotkey_group=self.hotkey_group,
             api_group=self.api_group,
-            help_group=help_group,
+            help_group=self.help_group,
             backend_status_layout=backend_status_layout,
         )
 
@@ -421,6 +421,8 @@ class ClientMainWindow(QMainWindow):
         self._clear_layout(self.history_items_layout)
         self.history_result_labels = []
         self.history_copy_buttons = []
+        self.history_row_cards = []
+        self.history_empty_card.setVisible(not self._translation_history)
         self.history_empty_label.setVisible(not self._translation_history)
         self._update_home_recent_summary(self._translation_history)
 
@@ -994,20 +996,43 @@ class ClientMainWindow(QMainWindow):
         self.backend_group = QGroupBox("后端状态")
         self.backend_group.setObjectName("SectionGroup")
         self.backend_group.setLayout(backend_status_layout)
+        for group in (
+            translation_group,
+            hotkey_group,
+            api_group,
+            self.help_group,
+            self.backend_group,
+        ):
+            group.setProperty("settingSection", True)
 
         self.settings_title_label = QLabel("设置")
         self.settings_title_label.setObjectName("PageTitle")
         self.settings_description_label = QLabel(
-            "集中管理目标语言、热键、API 和后端状态。修改 API 后通常需要重启后端。"
+            "集中管理目标语言、热键、API 和后端状态。保持配置清楚，软件才更稳定。"
         )
         self.settings_description_label.setObjectName("PageDescription")
         self.settings_description_label.setWordWrap(True)
 
+        helper_title = QLabel("推荐配置顺序")
+        helper_title.setObjectName("CardTitle")
+        helper_text = QLabel("先选择目标语言，再确认热键；接着填写 API 配置，最后测试后端连接。")
+        helper_text.setObjectName("ActionHint")
+        helper_text.setWordWrap(True)
+        helper_layout = QVBoxLayout()
+        helper_layout.setContentsMargins(16, 14, 16, 14)
+        helper_layout.setSpacing(8)
+        helper_layout.addWidget(helper_title)
+        helper_layout.addWidget(helper_text)
+        self.settings_helper_card = QWidget()
+        self.settings_helper_card.setObjectName("SettingsHelperCard")
+        self.settings_helper_card.setLayout(helper_layout)
+
         layout = QVBoxLayout()
-        layout.setContentsMargins(26, 24, 26, 24)
+        layout.setContentsMargins(28, 24, 28, 28)
         layout.setSpacing(16)
         layout.addWidget(self.settings_title_label)
         layout.addWidget(self.settings_description_label)
+        layout.addWidget(self.settings_helper_card)
         layout.addWidget(translation_group)
         layout.addWidget(hotkey_group)
         layout.addWidget(api_group)
@@ -1016,17 +1041,24 @@ class ClientMainWindow(QMainWindow):
         layout.addStretch()
         self.settings_content_layout = layout
 
-        content = QWidget()
-        content.setObjectName("SettingsContent")
-        content.setLayout(layout)
+        self.settings_surface = QWidget()
+        self.settings_surface.setObjectName("PageSurface")
+        self.settings_surface.setLayout(layout)
+        self._apply_soft_shadow(
+            self.settings_surface,
+            blur_radius=42,
+            y_offset=16,
+            alpha=42,
+        )
 
         self.settings_scroll_area = QScrollArea()
         self.settings_scroll_area.setWidgetResizable(True)
-        self.settings_scroll_area.setWidget(content)
+        self.settings_scroll_area.setWidget(self.settings_surface)
         self.settings_scroll_area.setObjectName("SettingsScroll")
+        self.settings_scroll_area.viewport().setObjectName("SettingsScrollViewport")
 
         page_layout = QVBoxLayout()
-        page_layout.setContentsMargins(0, 0, 0, 0)
+        page_layout.setContentsMargins(24, 42, 24, 24)
         page_layout.addWidget(self.settings_scroll_area)
 
         page = QWidget()
@@ -1038,51 +1070,101 @@ class ClientMainWindow(QMainWindow):
         title_label = QLabel("历史记录")
         title_label.setObjectName("PageTitle")
         description_label = QLabel(
-            "最近 10 条翻译摘要会保存在本地，不保存截图图片或 API Key。"
+            "最近 10 条翻译摘要会保存在本地，只记录文字摘要和请求信息，不保存截图图片或 API Key。"
         )
         description_label.setObjectName("PageDescription")
         description_label.setWordWrap(True)
 
-        self.history_empty_label = QLabel("还没有翻译历史。按 F1 截图，再按 F3 翻译。")
+        self.history_empty_title_label = QLabel("暂无记录")
+        self.history_empty_title_label.setObjectName("ActionTitle")
+        self.history_empty_label = QLabel("按 F1 截图，再按 F3 翻译，最近结果会出现在这里。")
         self.history_empty_label.setObjectName("PageDescription")
         self.history_empty_label.setWordWrap(True)
         self.history_result_labels: list[QLabel] = []
         self.history_copy_buttons: list[QPushButton] = []
+        self.history_row_cards: list[QWidget] = []
         self.history_copy_feedback_label = QLabel("暂无复制操作。")
         self.history_copy_feedback_label.setObjectName("CopyFeedback")
         self.history_copy_feedback_label.setWordWrap(True)
+        self.copy_latest_translation_button.setProperty("commandButton", True)
+        self.history_repin_latest_button = QPushButton("重新贴图")
+        self.history_repin_latest_button.setProperty("commandButton", True)
+        self.history_repin_latest_button.clicked.connect(self.pin_latest_requested.emit)
 
         history_header_layout = QHBoxLayout()
+        history_header_layout.setContentsMargins(0, 0, 0, 0)
+        history_header_layout.setSpacing(10)
         history_header_layout.addWidget(self.copy_latest_translation_button)
+        history_header_layout.addWidget(self.history_repin_latest_button)
         history_header_layout.addStretch()
 
         history_group_layout = QVBoxLayout()
-        history_group_layout.addWidget(self.translation_history_view)
+        history_group_layout.setContentsMargins(16, 14, 16, 14)
+        history_group_layout.setSpacing(8)
+        history_actions_title = QLabel("记录操作")
+        history_actions_title.setObjectName("CardTitle")
+        history_group_layout.addWidget(history_actions_title)
         history_group_layout.addLayout(history_header_layout)
         history_group_layout.addWidget(self.history_copy_feedback_label)
-        history_group = QGroupBox("最近翻译记录")
-        history_group.setObjectName("SectionGroup")
-        history_group.setLayout(history_group_layout)
+        history_group_layout.addWidget(self.translation_history_view)
+        self.history_toolbar_card = QWidget()
+        self.history_toolbar_card.setObjectName("FeatureCard")
+        self.history_toolbar_card.setProperty("variant", "toolbarCard")
+        self.history_toolbar_card.setLayout(history_group_layout)
+
+        empty_layout = QVBoxLayout()
+        empty_layout.setContentsMargins(18, 16, 18, 16)
+        empty_layout.setSpacing(8)
+        empty_layout.addWidget(self.history_empty_title_label)
+        empty_layout.addWidget(self.history_empty_label)
+        empty_layout.addStretch()
+        self.history_empty_card = QWidget()
+        self.history_empty_card.setObjectName("EmptyStateCard")
+        self.history_empty_card.setLayout(empty_layout)
 
         self.history_items_container = QWidget()
+        self.history_items_container.setObjectName("HistoryList")
         self.history_items_layout = QVBoxLayout()
         self.history_items_layout.setContentsMargins(0, 0, 0, 0)
-        self.history_items_layout.setSpacing(12)
+        self.history_items_layout.setSpacing(14)
         self.history_items_container.setLayout(self.history_items_layout)
 
         scroll_area = QScrollArea()
         scroll_area.setWidgetResizable(True)
         scroll_area.setWidget(self.history_items_container)
         scroll_area.setObjectName("HistoryScroll")
+        scroll_area.viewport().setObjectName("HistoryScrollViewport")
+
+        surface_layout = QVBoxLayout()
+        surface_layout.setContentsMargins(28, 24, 28, 28)
+        surface_layout.setSpacing(14)
+        surface_layout.addWidget(title_label)
+        surface_layout.addWidget(description_label)
+        self.history_records_group = QGroupBox("最近翻译记录")
+        self.history_records_group.setObjectName("SectionGroup")
+        records_group_layout = QVBoxLayout()
+        records_group_layout.setContentsMargins(10, 8, 10, 10)
+        records_group_layout.setSpacing(12)
+        records_group_layout.addWidget(self.history_empty_card)
+        records_group_layout.addWidget(scroll_area, 1)
+        self.history_records_group.setLayout(records_group_layout)
+
+        surface_layout.addWidget(self.history_toolbar_card)
+        surface_layout.addWidget(self.history_records_group, 1)
+
+        self.history_surface = QWidget()
+        self.history_surface.setObjectName("PageSurface")
+        self.history_surface.setLayout(surface_layout)
+        self._apply_soft_shadow(
+            self.history_surface,
+            blur_radius=42,
+            y_offset=16,
+            alpha=42,
+        )
 
         layout = QVBoxLayout()
-        layout.setContentsMargins(26, 24, 26, 24)
-        layout.setSpacing(10)
-        layout.addWidget(title_label)
-        layout.addWidget(description_label)
-        layout.addWidget(history_group)
-        layout.addWidget(self.history_empty_label)
-        layout.addWidget(scroll_area, 1)
+        layout.setContentsMargins(24, 42, 24, 24)
+        layout.addWidget(self.history_surface)
 
         page = QWidget()
         page.setObjectName("ContentPage")
@@ -1096,31 +1178,37 @@ class ClientMainWindow(QMainWindow):
         self.history_result_labels.append(summary_label)
 
         copy_button = QPushButton("复制译文")
+        copy_button.setProperty("commandButton", True)
         copy_button.clicked.connect(
             lambda _checked=False, item=entry: self._copy_history_text(item)
         )
         self.history_copy_buttons.append(copy_button)
 
         buttons = QHBoxLayout()
+        buttons.setContentsMargins(0, 0, 0, 0)
+        buttons.setSpacing(10)
         buttons.addWidget(copy_button)
         buttons.addStretch()
 
         layout = QVBoxLayout()
-        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setContentsMargins(16, 14, 16, 14)
         layout.setSpacing(8)
         layout.addWidget(summary_label)
         layout.addLayout(buttons)
 
         row = QWidget()
-        row.setObjectName("FeatureCard")
+        row.setObjectName("HistoryCard")
+        row.setProperty("variant", "historyItem")
         row.setLayout(layout)
+        self.history_row_cards.append(row)
         return row
 
     def _build_pinboard_page(self) -> QWidget:
         title_label = QLabel("截图贴图")
         title_label.setObjectName("PageTitle")
-        description_label = QLabel("查看当前截图、翻译图和贴图窗口状态。")
+        description_label = QLabel("查看当前截图、翻译图和贴图窗口状态，并快速重新贴图或继续翻译。")
         description_label.setObjectName("PageDescription")
+        description_label.setWordWrap(True)
 
         self.pinboard_screenshot_value_label = QLabel("暂无截图")
         self.pinboard_translated_value_label = QLabel("暂无译图")
@@ -1132,6 +1220,9 @@ class ClientMainWindow(QMainWindow):
         self.pinboard_pin_count_metric_label = QLabel("0")
 
         status_layout = QFormLayout()
+        status_layout.setContentsMargins(18, 16, 18, 16)
+        status_layout.setHorizontalSpacing(18)
+        status_layout.setVerticalSpacing(10)
         status_layout.addRow("当前截图", self.pinboard_screenshot_value_label)
         status_layout.addRow("翻译图", self.pinboard_translated_value_label)
         status_layout.addRow("最近请求", self.pinboard_request_id_value_label)
@@ -1142,28 +1233,49 @@ class ClientMainWindow(QMainWindow):
         self.pinboard_status_group.setLayout(status_layout)
 
         self.pinboard_repin_button = QPushButton("重新贴图")
+        self.pinboard_repin_button.setProperty("commandButton", True)
         self.pinboard_repin_button.clicked.connect(self.pin_latest_requested.emit)
         self.pinboard_translate_button = QPushButton("立即翻译")
+        self.pinboard_translate_button.setProperty("commandButton", True)
         self.pinboard_translate_button.clicked.connect(self.translate_latest_requested.emit)
         self.pinboard_close_all_button = QPushButton("关闭所有贴图")
+        self.pinboard_close_all_button.setProperty("commandButton", True)
         self.pinboard_close_all_button.clicked.connect(self.close_all_pins_requested.emit)
 
         self.pinboard_actions_layout = QHBoxLayout()
+        self.pinboard_actions_layout.setContentsMargins(16, 14, 16, 14)
         self.pinboard_actions_layout.setSpacing(10)
         self.pinboard_actions_layout.addWidget(self.pinboard_repin_button)
         self.pinboard_actions_layout.addWidget(self.pinboard_translate_button)
         self.pinboard_actions_layout.addWidget(self.pinboard_close_all_button)
         self.pinboard_actions_layout.addStretch()
+        self.pinboard_actions_card = QWidget()
+        self.pinboard_actions_card.setObjectName("PinboardActionCard")
+        self.pinboard_actions_card.setLayout(self.pinboard_actions_layout)
+
+        surface_layout = QVBoxLayout()
+        surface_layout.setContentsMargins(28, 24, 28, 28)
+        surface_layout.setSpacing(14)
+        surface_layout.addWidget(title_label)
+        surface_layout.addWidget(description_label)
+        surface_layout.addWidget(self._build_pinboard_metrics_card())
+        surface_layout.addWidget(self.pinboard_status_group)
+        surface_layout.addWidget(self.pinboard_actions_card)
+        surface_layout.addStretch()
+
+        self.pinboard_surface = QWidget()
+        self.pinboard_surface.setObjectName("PageSurface")
+        self.pinboard_surface.setLayout(surface_layout)
+        self._apply_soft_shadow(
+            self.pinboard_surface,
+            blur_radius=42,
+            y_offset=16,
+            alpha=42,
+        )
 
         layout = QVBoxLayout()
-        layout.setContentsMargins(26, 24, 26, 24)
-        layout.setSpacing(14)
-        layout.addWidget(title_label)
-        layout.addWidget(description_label)
-        layout.addWidget(self._build_pinboard_metrics_card())
-        layout.addWidget(self.pinboard_status_group)
-        layout.addLayout(self.pinboard_actions_layout)
-        layout.addStretch()
+        layout.setContentsMargins(24, 42, 24, 24)
+        layout.addWidget(self.pinboard_surface)
 
         page = QWidget()
         page.setObjectName("ContentPage")
@@ -1172,36 +1284,49 @@ class ClientMainWindow(QMainWindow):
 
     def _build_pinboard_metrics_card(self) -> QWidget:
         metrics_layout = QHBoxLayout()
-        metrics_layout.setContentsMargins(16, 14, 16, 14)
-        metrics_layout.setSpacing(12)
-        for title, value_label in (
-            ("当前截图", self.pinboard_screenshot_metric_label),
-            ("翻译图", self.pinboard_translated_metric_label),
-            ("贴图窗口", self.pinboard_pin_count_metric_label),
-            ("最近请求", self.pinboard_request_metric_label),
+        metrics_layout.setContentsMargins(0, 0, 0, 0)
+        metrics_layout.setSpacing(14)
+        self.pinboard_metric_blocks: list[QWidget] = []
+        for index, (title, value_label) in enumerate(
+            (
+                ("当前截图", self.pinboard_screenshot_metric_label),
+                ("翻译图", self.pinboard_translated_metric_label),
+                ("贴图窗口", self.pinboard_pin_count_metric_label),
+                ("最近请求", self.pinboard_request_metric_label),
+            )
         ):
-            metrics_layout.addWidget(self._build_metric_block(title, value_label))
+            metrics_layout.addWidget(self._build_metric_block(title, value_label, index))
 
         self.pinboard_metrics_card = QWidget()
         self.pinboard_metrics_card.setObjectName("FeatureCard")
+        self.pinboard_metrics_card.setProperty("variant", "metricsShell")
         self.pinboard_metrics_card.setLayout(metrics_layout)
         return self.pinboard_metrics_card
 
-    def _build_metric_block(self, title: str, value_label: QLabel) -> QWidget:
+    def _build_metric_block(
+        self,
+        title: str,
+        value_label: QLabel,
+        index: int = 0,
+    ) -> QWidget:
         title_label = QLabel(title)
         title_label.setObjectName("CardTitle")
         value_label.setObjectName("MetricValue")
         value_label.setWordWrap(True)
 
         layout = QVBoxLayout()
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(14, 13, 14, 13)
         layout.setSpacing(5)
         layout.addWidget(title_label)
         layout.addWidget(value_label)
         layout.addStretch()
 
         block = QWidget()
+        block.setObjectName("MetricBlock")
+        block.setProperty("tone", ["blue", "green", "neutral", "peach"][index])
+        block.setMinimumHeight(104)
         block.setLayout(layout)
+        self.pinboard_metric_blocks.append(block)
         return block
 
     def _format_history_card_entry(self, entry: TranslationHistoryEntry) -> str:
@@ -1374,6 +1499,11 @@ class ClientMainWindow(QMainWindow):
                 border: 1px solid #E4E2DE;
                 border-radius: 18px;
             }
+            QWidget#PageSurface {
+                background: #FFFFFF;
+                border: 1px solid #E4E2DE;
+                border-radius: 18px;
+            }
             QWidget#HeroPanel {
                 background: transparent;
                 border: 0;
@@ -1389,12 +1519,14 @@ class ClientMainWindow(QMainWindow):
             QWidget#CommandStrip {
                 background: transparent;
             }
-            QWidget#SettingsContent {
-                background: #FFFFFF;
-            }
             QScrollArea#SettingsScroll, QScrollArea#HistoryScroll {
                 border: 0;
-                background: #FFFFFF;
+                background: transparent;
+            }
+            QWidget#SettingsScrollViewport,
+            QWidget#HistoryScrollViewport,
+            QWidget#HistoryList {
+                background: transparent;
             }
             QLabel#HomeTitle, QLabel#PageTitle {
                 color: #111111;
@@ -1444,10 +1576,53 @@ class ClientMainWindow(QMainWindow):
                 border: 0;
             }
             QWidget#FeatureCard[variant="recentCard"],
-            QWidget#FeatureCard[variant="activityLog"] {
+            QWidget#FeatureCard[variant="activityLog"],
+            QWidget#FeatureCard[variant="toolbarCard"] {
                 background: #FFFFFF;
                 border: 1px solid #E5E5E3;
                 border-radius: 14px;
+            }
+            QWidget#FeatureCard[variant="metricsShell"] {
+                background: transparent;
+                border: 0;
+            }
+            QWidget#EmptyStateCard {
+                background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #F7FBFF, stop:1 #F4F2EF);
+                border: 1px solid #E3E0DA;
+                border-radius: 16px;
+                min-height: 92px;
+            }
+            QWidget#HistoryCard {
+                background: #FFFFFF;
+                border: 1px solid #E6E3DE;
+                border-radius: 16px;
+            }
+            QWidget#PinboardActionCard,
+            QWidget#SettingsHelperCard {
+                background: #FBFBFA;
+                border: 1px solid #E6E3DE;
+                border-radius: 16px;
+            }
+            QWidget#MetricBlock {
+                background: #FBFBFA;
+                border: 1px solid #E6E3DE;
+                border-radius: 16px;
+            }
+            QWidget#MetricBlock[tone="blue"] {
+                background: #EEF9FF;
+                border-color: #DCECF5;
+            }
+            QWidget#MetricBlock[tone="green"] {
+                background: #F0FAF4;
+                border-color: #DDEDE3;
+            }
+            QWidget#MetricBlock[tone="neutral"] {
+                background: #F8F8F6;
+                border-color: #E6E3DE;
+            }
+            QWidget#MetricBlock[tone="peach"] {
+                background: #FFF4EA;
+                border-color: #F0E0D3;
             }
             QWidget#CommandCardCapture {
                 background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #EAFBFF, stop:0.58 #EAF6FF, stop:1 #DCEEFF);
@@ -1520,12 +1695,16 @@ class ClientMainWindow(QMainWindow):
             }
             QGroupBox, QGroupBox#SectionGroup {
                 border: 1px solid #E5E5E3;
-                border-radius: 8px;
-                margin-top: 14px;
-                padding: 18px 16px 16px 16px;
+                border-radius: 14px;
+                margin-top: 16px;
+                padding: 20px 18px 18px 18px;
                 background: #FFFFFF;
                 color: #111111;
                 font-weight: 800;
+            }
+            QGroupBox#SectionGroup[settingSection="true"] {
+                background: #FBFBFA;
+                border-color: #E6E3DE;
             }
             QGroupBox::title {
                 subcontrol-origin: margin;
