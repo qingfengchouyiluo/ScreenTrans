@@ -228,6 +228,7 @@ def run_app() -> int:
             window.record_system_message(f"保存 API 配置失败：{exc}")
             return
 
+        controller.clear_translation_cache("API 配置已保存")
         window.record_system_message(
             "API 配置已保存。请重启后端，让后端读取新的配置。"
         )

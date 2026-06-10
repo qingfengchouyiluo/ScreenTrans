@@ -910,6 +910,66 @@ def test_translate_hotkey_cache_is_separated_by_target_language():
     ]
 
 
+def test_translation_cache_is_cleared_when_translation_mode_changes():
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=1, y=2, width=120, height=80),
+        width=120,
+        height=80,
+        png_bytes=b"png",
+    )
+    state = ClientState(latest_screenshot=screenshot)
+    messages: list[str] = []
+    pin_manager = FakePinManager()
+    translation_client = FakeTranslationClient()
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        pin_manager=pin_manager,
+        translation_client=translation_client,
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+    pin_manager.windows = [FakePinnedWindow(screenshot)]
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+    controller.set_translation_mode("ocr_text")
+    controller.set_translation_mode("vision")
+    pin_manager.windows = [FakePinnedWindow(screenshot)]
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+
+    assert len(translation_client.calls) == 2
+    assert any("已清理会话翻译缓存 1 条：翻译模式已变化。" in message for message in messages)
+
+
+def test_translation_cache_is_cleared_when_translation_speed_changes():
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=1, y=2, width=360, height=240),
+        width=360,
+        height=240,
+        png_bytes=b"png",
+    )
+    state = ClientState(latest_screenshot=screenshot)
+    messages: list[str] = []
+    pin_manager = FakePinManager()
+    translation_client = FakeTranslationClient()
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        pin_manager=pin_manager,
+        translation_client=translation_client,
+        translation_mode="auto",
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+    pin_manager.windows = [FakePinnedWindow(screenshot)]
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+    controller.set_translation_speed("quality")
+    pin_manager.windows = [FakePinnedWindow(screenshot)]
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+
+    assert len(translation_client.calls) == 2
+    assert any("已清理会话翻译缓存 1 条：速度策略已变化。" in message for message in messages)
+
+
 def test_translate_hotkey_logs_timing_and_slow_guidance_after_success():
     screenshot = CapturedScreenshot(
         region=ScreenRegion(x=1, y=2, width=3200, height=1800),

@@ -134,11 +134,22 @@ class ClientController:
 
     def set_translation_mode(self, translation_mode: str) -> None:
         self._translation_mode = translation_mode
+        self.clear_translation_cache("翻译模式已变化")
         self._log(f"翻译模式已切换为 {self._format_current_translation_mode_label()}。")
 
     def set_translation_speed(self, translation_speed: str) -> None:
         self._translation_speed = self._normalize_translation_speed(translation_speed)
+        self.clear_translation_cache("速度策略已变化")
         self._log(f"速度策略已切换为 {self._format_translation_speed_label()}。")
+
+    def clear_translation_cache(self, reason: str = "") -> None:
+        if not self._translation_cache:
+            return
+
+        cleared_count = len(self._translation_cache)
+        self._translation_cache.clear()
+        reason_suffix = f"：{reason}" if reason else ""
+        self._log(f"已清理会话翻译缓存 {cleared_count} 条{reason_suffix}。")
 
     def handle_hotkey_action(self, action: HotkeyAction) -> None:
         message = describe_hotkey_action(action)
