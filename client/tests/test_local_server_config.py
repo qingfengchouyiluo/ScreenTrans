@@ -21,6 +21,8 @@ def test_save_and_load_openai_compatible_local_server_config(tmp_path):
             api_key="test-key-with-'quote",
             model="test-vision-model",
             text_model="test-text-model",
+            text_timeout_seconds=18.5,
+            text_retry_enabled=True,
         ),
     )
 
@@ -32,6 +34,8 @@ def test_save_and_load_openai_compatible_local_server_config(tmp_path):
         api_key="test-key-with-'quote",
         model="test-vision-model",
         text_model="test-text-model",
+        text_timeout_seconds=18.5,
+        text_retry_enabled=True,
     )
 
 
@@ -43,6 +47,8 @@ def test_load_missing_local_server_config_defaults_to_mock(tmp_path):
     assert loaded.api_key == ""
     assert loaded.model == ""
     assert loaded.text_model == ""
+    assert loaded.text_timeout_seconds == 30.0
+    assert loaded.text_retry_enabled is False
 
 
 def test_load_local_server_config_tolerates_multiline_single_quoted_values(tmp_path):
@@ -63,6 +69,8 @@ def test_load_local_server_config_tolerates_multiline_single_quoted_values(tmp_p
                 "$env:OPENAI_COMPATIBLE_TEXT_MODEL = '",
                 "local-text-model",
                 "'",
+                "$env:OPENAI_COMPATIBLE_TEXT_TIMEOUT_SECONDS = '22'",
+                "$env:OPENAI_COMPATIBLE_TEXT_RETRY = 'true'",
             ]
         )
         + "\n",
@@ -77,6 +85,8 @@ def test_load_local_server_config_tolerates_multiline_single_quoted_values(tmp_p
         api_key="local-file-key",
         model="local-vision-model",
         text_model="local-text-model",
+        text_timeout_seconds=22.0,
+        text_retry_enabled=True,
     )
 
 

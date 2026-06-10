@@ -63,11 +63,11 @@ def load_config(local_config_path: Path | None = None) -> ServerConfig:
         ),
         openai_compatible_text_timeout_seconds=_get_float_env(
             "OPENAI_COMPATIBLE_TEXT_TIMEOUT_SECONDS",
-            fallback=30.0,
+            fallback=local_config.text_timeout_seconds,
         ),
         openai_compatible_text_retry_enabled=_get_bool_env(
             "OPENAI_COMPATIBLE_TEXT_RETRY",
-            fallback=False,
+            fallback=local_config.text_retry_enabled,
         ),
     )
 

@@ -132,6 +132,8 @@ def test_load_config_reads_local_server_config_when_env_is_missing(
             api_key="local-file-key",
             model="local-file-model",
             text_model="local-text-file-model",
+            text_timeout_seconds=18.5,
+            text_retry_enabled=True,
         ),
     )
 
@@ -142,6 +144,8 @@ def test_load_config_reads_local_server_config_when_env_is_missing(
     assert config.openai_compatible_api_key == "local-file-key"
     assert config.openai_compatible_model == "local-file-model"
     assert config.openai_compatible_text_model == "local-text-file-model"
+    assert config.openai_compatible_text_timeout_seconds == 18.5
+    assert config.openai_compatible_text_retry_enabled is True
 
 
 def test_load_config_prefers_env_over_local_server_config(tmp_path, monkeypatch):

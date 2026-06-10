@@ -98,6 +98,8 @@ def test_main_window_emits_api_config_save_and_backend_test_signals(tmp_path):
         window.api_key_edit.setText("test-key")
         window.api_model_edit.setText("test-vision-model")
         window.api_text_model_edit.setText("test-text-model")
+        window.api_text_timeout_edit.setText("18.5")
+        window.api_text_retry_checkbox.setChecked(True)
 
         window.show_api_key_checkbox.setChecked(True)
         assert window.api_key_edit.echoMode() == QLineEdit.EchoMode.Normal
@@ -112,6 +114,8 @@ def test_main_window_emits_api_config_save_and_backend_test_signals(tmp_path):
                 api_key="test-key",
                 model="test-vision-model",
                 text_model="test-text-model",
+                text_timeout_seconds=18.5,
+                text_retry_enabled=True,
             )
         ]
         assert backend_tests == [True]
@@ -856,6 +860,7 @@ def test_main_window_uses_chinese_interface_text(tmp_path):
         assert "API Key" in window.first_use_help_label.text()
         assert "视觉模型" in window.first_use_help_label.text()
         assert "文本翻译模型" in window.first_use_help_label.text()
+        assert "文本超时秒数" in window.first_use_help_label.text()
 
         window.set_backend_connected(
             provider="openai_compatible",

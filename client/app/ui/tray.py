@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtGui import QAction, QColor, QDoubleValidator, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -191,12 +191,22 @@ class ClientMainWindow(QMainWindow):
         self.api_model_edit.setPlaceholderText("视觉模型名称")
         self.api_text_model_edit = QLineEdit(config.local_server_config.text_model)
         self.api_text_model_edit.setPlaceholderText("文本翻译模型名称，可留空")
+        self.api_text_timeout_edit = QLineEdit(
+            self._format_seconds(config.local_server_config.text_timeout_seconds)
+        )
+        self.api_text_timeout_edit.setPlaceholderText("30")
+        self.api_text_timeout_edit.setValidator(QDoubleValidator(1.0, 300.0, 1, self))
+        self.api_text_retry_checkbox = QCheckBox("文本翻译返回格式错误时重试一次")
+        self.api_text_retry_checkbox.setChecked(
+            config.local_server_config.text_retry_enabled
+        )
         for field in (
             self.api_provider_combo,
             self.api_base_url_edit,
             self.api_key_edit,
             self.api_model_edit,
             self.api_text_model_edit,
+            self.api_text_timeout_edit,
         ):
             field.setMinimumHeight(30)
 
@@ -234,6 +244,8 @@ class ClientMainWindow(QMainWindow):
         self.api_layout.addRow("", self.show_api_key_checkbox)
         self.api_layout.addRow("视觉模型", self.api_model_edit)
         self.api_layout.addRow("文本翻译模型", self.api_text_model_edit)
+        self.api_layout.addRow("文本超时秒数", self.api_text_timeout_edit)
+        self.api_layout.addRow("", self.api_text_retry_checkbox)
         self.api_layout.addRow("", api_buttons_layout)
         self.api_group = QGroupBox("API 配置")
         self.api_group.setObjectName("SectionGroup")
@@ -246,6 +258,7 @@ class ClientMainWindow(QMainWindow):
             "API Key：你的反代或中转站提供的 Key，软件不会做格式校验。\n"
             "视觉模型：接口里实际可用的看图模型名称。\n"
             "文本翻译模型：OCR 快速模式优先使用的文本模型，可留空回退到视觉模型。\n"
+            "文本超时秒数：OCR 快速模式里文本模型最多等待多久，建议 15-45 秒。\n"
             "保存后请重启后端或重新运行 Start ScreenTrans.bat。"
         )
         self.first_use_help_label.setWordWrap(True)
@@ -569,7 +582,19 @@ class ClientMainWindow(QMainWindow):
             api_key=self.api_key_edit.text().strip(),
             model=self.api_model_edit.text().strip(),
             text_model=self.api_text_model_edit.text().strip(),
+            text_timeout_seconds=self._current_text_timeout_seconds(),
+            text_retry_enabled=self.api_text_retry_checkbox.isChecked(),
         )
+
+    def _current_text_timeout_seconds(self) -> float:
+        value = self.api_text_timeout_edit.text().strip()
+        if not value:
+            return 30.0
+        try:
+            parsed = float(value)
+        except ValueError:
+            return 30.0
+        return max(1.0, min(300.0, parsed))
 
     def _show_api_key_toggled(self, checked: bool) -> None:
         mode = QLineEdit.EchoMode.Normal if checked else QLineEdit.EchoMode.Password
@@ -1522,6 +1547,12 @@ class ClientMainWindow(QMainWindow):
             f"{hotkeys.pin} 固定贴图，"
             f"{hotkeys.translate} 翻译当前截图。"
         )
+
+    @staticmethod
+    def _format_seconds(value: float) -> str:
+        if float(value).is_integer():
+            return str(int(value))
+        return str(value)
 
     def _apply_typeless_style(self) -> None:
         self.setStyleSheet(

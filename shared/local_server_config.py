@@ -18,6 +18,8 @@ class LocalServerConfig:
     api_key: str = ""
     model: str = ""
     text_model: str = ""
+    text_timeout_seconds: float = 30.0
+    text_retry_enabled: bool = False
 
 
 def default_local_server_config_path() -> Path:
@@ -69,6 +71,16 @@ def load_local_server_config(path: Path) -> LocalServerConfig:
             "CPAMC_TEXT_MODEL",
             "OPENAI_TEXT_MODEL",
         ),
+        text_timeout_seconds=_float_from_env(
+            env,
+            "OPENAI_COMPATIBLE_TEXT_TIMEOUT_SECONDS",
+            fallback=30.0,
+        ),
+        text_retry_enabled=_bool_from_env(
+            env,
+            "OPENAI_COMPATIBLE_TEXT_RETRY",
+            fallback=False,
+        ),
     )
 
 
@@ -91,6 +103,14 @@ def save_local_server_config(path: Path, config: LocalServerConfig) -> None:
         (
             "$env:OPENAI_COMPATIBLE_TEXT_MODEL = "
             f"'{_escape_powershell_value(config.text_model.strip())}'"
+        ),
+        (
+            "$env:OPENAI_COMPATIBLE_TEXT_TIMEOUT_SECONDS = "
+            f"'{_escape_powershell_value(_format_seconds(config.text_timeout_seconds))}'"
+        ),
+        (
+            "$env:OPENAI_COMPATIBLE_TEXT_RETRY = "
+            f"'{_escape_powershell_value(_format_bool(config.text_retry_enabled))}'"
         ),
     ]
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -142,6 +162,47 @@ def _first_non_empty(values: dict[str, str], *names: str) -> str:
 def _normalize_provider(provider: str) -> str:
     normalized = provider.strip().lower()
     return normalized or "mock"
+
+
+def _float_from_env(
+    values: dict[str, str],
+    name: str,
+    *,
+    fallback: float,
+) -> float:
+    value = values.get(name)
+    if value is None or not value.strip():
+        return fallback
+
+    try:
+        parsed = float(value.strip())
+    except ValueError:
+        return fallback
+
+    return max(1.0, parsed)
+
+
+def _bool_from_env(
+    values: dict[str, str],
+    name: str,
+    *,
+    fallback: bool,
+) -> bool:
+    value = values.get(name)
+    if value is None or not value.strip():
+        return fallback
+
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _format_seconds(value: float) -> str:
+    if float(value).is_integer():
+        return str(int(value))
+    return str(value)
+
+
+def _format_bool(value: bool) -> str:
+    return "true" if value else "false"
 
 
 def _escape_powershell_value(value: str) -> str:
