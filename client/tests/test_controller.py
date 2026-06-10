@@ -802,6 +802,66 @@ def test_translate_hotkey_logs_guidance_when_no_text_blocks_returned():
     ) in messages
 
 
+def test_translate_hotkey_reuses_session_cache_for_same_screenshot():
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=1, y=2, width=120, height=80),
+        width=120,
+        height=80,
+        png_bytes=b"png",
+    )
+    state = ClientState(latest_screenshot=screenshot)
+    messages: list[str] = []
+    pin_manager = FakePinManager()
+    translation_client = FakeTranslationClient()
+    translation_renderer = FakeTranslationRenderer()
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        pin_manager=pin_manager,
+        translation_client=translation_client,
+        translation_renderer=translation_renderer,
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+    pin_manager.windows = [FakePinnedWindow(screenshot)]
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+
+    assert len(translation_client.calls) == 1
+    assert translation_client.translation_modes == ["vision"]
+    assert len(translation_renderer.calls) == 2
+    assert any("已命中会话翻译缓存" in message for message in messages)
+    assert any("本次不会重复请求模型" in message for message in messages)
+
+
+def test_translate_hotkey_cache_is_separated_by_target_language():
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=1, y=2, width=120, height=80),
+        width=120,
+        height=80,
+        png_bytes=b"png",
+    )
+    state = ClientState(latest_screenshot=screenshot)
+    messages: list[str] = []
+    pin_manager = FakePinManager()
+    translation_client = FakeTranslationClient()
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        pin_manager=pin_manager,
+        translation_client=translation_client,
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+    pin_manager.windows = [FakePinnedWindow(screenshot)]
+    controller.set_target_language("ja")
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+
+    assert translation_client.calls == [
+        (screenshot, "zh-CN", "0.1.0"),
+        (screenshot, "ja", "0.1.0"),
+    ]
+
+
 def test_translate_hotkey_logs_timing_and_slow_guidance_after_success():
     screenshot = CapturedScreenshot(
         region=ScreenRegion(x=1, y=2, width=3200, height=1800),

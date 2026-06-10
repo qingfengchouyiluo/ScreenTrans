@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import hashlib
 import logging
+from collections import OrderedDict
 from collections.abc import Callable
 from typing import Protocol
 
@@ -30,6 +32,7 @@ _QUALITY_AUTO_OCR_AREA_THRESHOLD = 900_000
 _QUALITY_AUTO_OCR_WIDTH_THRESHOLD = 1400
 _QUALITY_AUTO_OCR_HEIGHT_THRESHOLD = 900
 _TRANSLATION_SPEEDS = {"balanced", "fast", "quality"}
+_TRANSLATION_CACHE_LIMIT = 20
 
 
 class ManualSelectionSession(Protocol):
@@ -104,6 +107,10 @@ class ClientController:
         self._next_translation_token = 1
         self._active_translation_token: int | None = None
         self._active_translation_mode: str | None = None
+        self._translation_cache: OrderedDict[
+            tuple[str, int, int, str, str],
+            TranslationResult,
+        ] = OrderedDict()
 
     @property
     def translation_in_progress(self) -> bool:
@@ -291,6 +298,23 @@ class ClientController:
         effective_translation_mode = self._effective_translation_mode_for_screenshot(
             screenshot
         )
+        cached_result = self._get_cached_translation(
+            screenshot,
+            effective_translation_mode,
+        )
+        if cached_result is not None:
+            message = (
+                "已命中会话翻译缓存："
+                f"{screenshot.width} x {screenshot.height} px，"
+                f"模式={self._format_translation_mode_label(effective_translation_mode)}，"
+                f"目标语言={self._target_language}。"
+                "本次不会重复请求模型。"
+            )
+            self._set_status(message)
+            self._log(message)
+            self._record_translation_result(screenshot, cached_result)
+            return
+
         task_token = self._begin_translation_task(effective_translation_mode)
         message = (
             f"正在翻译{source_label}："
@@ -345,6 +369,11 @@ class ClientController:
 
         try:
             self._log_auto_fallback_if_used(requested_translation_mode, result)
+            self._store_cached_translation(
+                screenshot,
+                requested_translation_mode,
+                result,
+            )
             self._record_translation_result(screenshot, result)
         finally:
             self._finish_translation_task(task_token)
@@ -476,6 +505,45 @@ class ClientController:
             target_language=self._target_language,
             client_version=self._client_version,
             translation_mode=translation_mode,
+        )
+
+    def _get_cached_translation(
+        self,
+        screenshot: CapturedScreenshot,
+        translation_mode: str,
+    ) -> TranslationResult | None:
+        key = self._translation_cache_key(screenshot, translation_mode)
+        result = self._translation_cache.get(key)
+        if result is None:
+            return None
+
+        self._translation_cache.move_to_end(key)
+        return result
+
+    def _store_cached_translation(
+        self,
+        screenshot: CapturedScreenshot,
+        translation_mode: str,
+        result: TranslationResult,
+    ) -> None:
+        key = self._translation_cache_key(screenshot, translation_mode)
+        self._translation_cache[key] = result
+        self._translation_cache.move_to_end(key)
+        while len(self._translation_cache) > _TRANSLATION_CACHE_LIMIT:
+            self._translation_cache.popitem(last=False)
+
+    def _translation_cache_key(
+        self,
+        screenshot: CapturedScreenshot,
+        translation_mode: str,
+    ) -> tuple[str, int, int, str, str]:
+        digest = hashlib.sha256(screenshot.png_bytes).hexdigest()
+        return (
+            digest,
+            screenshot.width,
+            screenshot.height,
+            self._target_language,
+            translation_mode,
         )
 
     def _should_auto_fallback_to_vision(
