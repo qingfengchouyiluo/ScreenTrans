@@ -31,7 +31,10 @@ class PinWindow(QWidget):
         screenshot: CapturedScreenshot,
         alternate_screenshot: CapturedScreenshot | None = None,
         title: str = "截图贴图",
-        tooltip: str = "拖动移动。单击切换原图/译图。滚轮缩放。右键打开菜单。Esc 或 Ctrl+W 关闭。",
+        tooltip: str = (
+            "拖动移动。单击切换原图/译图。滚轮缩放。"
+            "Ctrl+C 复制，Ctrl+S 保存，Ctrl+0 重置，右键打开菜单。"
+        ),
         clipboard: ScreenshotClipboard | None = None,
         screenshot_saver: ScreenshotSaver | None = None,
         message_sink: Callable[[str], None] | None = None,
@@ -258,6 +261,22 @@ class PinWindow(QWidget):
         event.accept()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            if event.key() == Qt.Key.Key_C:
+                self.copy_current_image()
+                event.accept()
+                return
+
+            if event.key() == Qt.Key.Key_S:
+                self.save_current_image()
+                event.accept()
+                return
+
+            if event.key() == Qt.Key.Key_0:
+                self.reset_size()
+                event.accept()
+                return
+
         if event.key() == Qt.Key.Key_Escape or (
             event.key() == Qt.Key.Key_W
             and event.modifiers() & Qt.KeyboardModifier.ControlModifier

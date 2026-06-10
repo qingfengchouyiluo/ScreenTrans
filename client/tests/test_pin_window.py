@@ -220,6 +220,57 @@ def test_pin_window_context_menu_actions_trigger_copy_save_reset_and_close():
         app.processEvents()
 
 
+def test_pin_window_keyboard_shortcuts_copy_save_and_reset():
+    app = QApplication.instance() or QApplication([])
+    screenshot = make_png_screenshot((240, 240, 240))
+    clipboard = FakeClipboard()
+    saver = FakeSaver()
+    messages: list[str] = []
+    window = PinWindow(
+        screenshot,
+        clipboard=clipboard,
+        screenshot_saver=saver,
+        message_sink=messages.append,
+    )
+
+    try:
+        window.set_scale_factor(1.5)
+
+        window.keyPressEvent(
+            QKeyEvent(
+                QEvent.Type.KeyPress,
+                Qt.Key.Key_C,
+                Qt.KeyboardModifier.ControlModifier,
+            )
+        )
+        window.keyPressEvent(
+            QKeyEvent(
+                QEvent.Type.KeyPress,
+                Qt.Key.Key_S,
+                Qt.KeyboardModifier.ControlModifier,
+            )
+        )
+        window.keyPressEvent(
+            QKeyEvent(
+                QEvent.Type.KeyPress,
+                Qt.Key.Key_0,
+                Qt.KeyboardModifier.ControlModifier,
+            )
+        )
+
+        assert clipboard.copied == [screenshot]
+        assert saver.saved == [screenshot]
+        assert window.scale_factor == 1.0
+        assert messages == [
+            "已复制贴图到剪贴板：24 x 18 px。",
+            "已保存贴图：24 x 18 px。",
+            "已重置贴图大小：24 x 18 px。",
+        ]
+    finally:
+        window.close()
+        app.processEvents()
+
+
 def test_pin_window_double_click_and_ctrl_w_close_window():
     app = QApplication.instance() or QApplication([])
     screenshot = make_png_screenshot((240, 240, 240))
