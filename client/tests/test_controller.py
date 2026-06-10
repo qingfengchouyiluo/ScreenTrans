@@ -986,6 +986,9 @@ def test_translate_hotkey_logs_ocr_slow_guidance_after_success():
         backend_total_ms=21_900,
         ocr_ms=9_600,
         text_translation_ms=12_100,
+        ocr_raw_block_count=12,
+        ocr_merged_block_count=5,
+        ocr_prompt_block_count=4,
     )
     translation_client = DiagnosticTranslationClient(
         blocks=[
@@ -1011,6 +1014,10 @@ def test_translate_hotkey_logs_ocr_slow_guidance_after_success():
     controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
 
     assert any("耗时：总耗时=22.4 s" in message for message in messages)
+    assert any(
+        "OCR文本块：原始=12，合并=5，发送文本模型=4。" in message
+        for message in messages
+    )
     assert any(
         "OCR 快速模式耗时较长：22.4 s。OCR=9.6 s，文本翻译=12.1 s。"
         in message

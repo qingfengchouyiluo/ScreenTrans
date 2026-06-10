@@ -42,6 +42,9 @@ class TranslationDiagnostics(BaseModel):
     retry_model_call_ms: int | None = None
     ocr_ms: int | None = None
     text_translation_ms: int | None = None
+    ocr_raw_block_count: int | None = None
+    ocr_merged_block_count: int | None = None
+    ocr_prompt_block_count: int | None = None
 
 
 class TranslateImageResponse(BaseModel):

@@ -252,7 +252,8 @@ class OpenAICompatibleTranslationProvider:
     ) -> TranslateImageResponse:
         ocr_started_at = time.perf_counter()
         try:
-            ocr_blocks = self._ocr_engine.recognize(image)
+            raw_ocr_blocks = self._ocr_engine.recognize(image)
+            ocr_blocks = _prepare_ocr_blocks_for_translation(raw_ocr_blocks)
             ocr_ms = _elapsed_ms(ocr_started_at)
         except Exception as exc:
             ocr_ms = _elapsed_ms(ocr_started_at)
@@ -301,6 +302,9 @@ class OpenAICompatibleTranslationProvider:
                 retry_model_call_ms=None,
                 ocr_ms=ocr_ms,
                 text_translation_ms=0,
+                ocr_raw_block_count=len(raw_ocr_blocks),
+                ocr_merged_block_count=len(ocr_blocks),
+                ocr_prompt_block_count=0,
             )
             _log_translation_diagnostics(
                 config=self._config,
@@ -492,6 +496,9 @@ class OpenAICompatibleTranslationProvider:
             retry_model_call_ms=retry_model_call_ms,
             ocr_ms=ocr_ms,
             text_translation_ms=text_translation_ms,
+            ocr_raw_block_count=len(raw_ocr_blocks),
+            ocr_merged_block_count=len(ocr_blocks),
+            ocr_prompt_block_count=len(translation_plan.prompt_blocks),
         )
         _log_translation_diagnostics(
             config=self._config,
@@ -743,6 +750,87 @@ def _serialize_ocr_blocks_for_prompt(ocr_blocks: list[OcrTextBlock]) -> str:
         ],
         ensure_ascii=False,
         separators=(",", ":"),
+    )
+
+
+def _prepare_ocr_blocks_for_translation(
+    ocr_blocks: list[OcrTextBlock],
+) -> list[OcrTextBlock]:
+    normalized_blocks = [
+        normalized
+        for index, block in enumerate(ocr_blocks)
+        if (normalized := _normalize_ocr_block(block, index)) is not None
+    ]
+    normalized_blocks.sort(key=lambda block: (block.bbox[1], block.bbox[0]))
+
+    merged_blocks: list[OcrTextBlock] = []
+    for block in normalized_blocks:
+        if merged_blocks and _can_merge_ocr_blocks(merged_blocks[-1], block):
+            merged_blocks[-1] = _merge_ocr_blocks(merged_blocks[-1], block)
+        else:
+            merged_blocks.append(block)
+
+    return merged_blocks
+
+
+def _normalize_ocr_block(block: OcrTextBlock, index: int) -> OcrTextBlock | None:
+    text = " ".join(str(block.text or "").split())
+    if not text:
+        return None
+
+    bbox = _parse_bbox(block.bbox)
+    if bbox is None:
+        return None
+
+    return OcrTextBlock(
+        id=block.id or f"ocr-block-{index + 1}",
+        bbox=bbox,
+        text=text,
+        confidence=block.confidence,
+    )
+
+
+def _can_merge_ocr_blocks(first: OcrTextBlock, second: OcrTextBlock) -> bool:
+    first_text_key = _normalize_ocr_text_for_translation(first.text)
+    second_text_key = _normalize_ocr_text_for_translation(second.text)
+    if first_text_key == second_text_key:
+        return False
+    if first_text_key in second_text_key or second_text_key in first_text_key:
+        return False
+
+    first_x, first_y, first_width, first_height = first.bbox
+    second_x, second_y, second_width, second_height = second.bbox
+    first_right = first_x + first_width
+    first_bottom = first_y + first_height
+    second_right = second_x + second_width
+    line_height = max(first_height, second_height)
+    vertical_gap = second_y - first_bottom
+    if vertical_gap < -max(4, line_height * 0.35):
+        return False
+    if vertical_gap > max(10, line_height * 0.9):
+        return False
+
+    overlap = max(0, min(first_right, second_right) - max(first_x, second_x))
+    overlap_ratio = overlap / max(1, min(first_width, second_width))
+    left_aligned = abs(first_x - second_x) <= max(18, line_height * 1.5)
+    right_aligned = abs(first_right - second_right) <= max(24, line_height * 2)
+    same_column = overlap_ratio >= 0.45 or (left_aligned and overlap_ratio >= 0.2)
+    similarly_wide = max(first_width, second_width) / max(1, min(first_width, second_width)) <= 3.5
+    return same_column and (similarly_wide or left_aligned or right_aligned)
+
+
+def _merge_ocr_blocks(first: OcrTextBlock, second: OcrTextBlock) -> OcrTextBlock:
+    first_x, first_y, first_width, first_height = first.bbox
+    second_x, second_y, second_width, second_height = second.bbox
+    left = min(first_x, second_x)
+    top = min(first_y, second_y)
+    right = max(first_x + first_width, second_x + second_width)
+    bottom = max(first_y + first_height, second_y + second_height)
+    return OcrTextBlock(
+        id=first.id,
+        bbox=[left, top, max(1, right - left), max(1, bottom - top)],
+        text=f"{first.text}\n{second.text}",
+        confidence=min(first.confidence, second.confidence),
     )
 
 

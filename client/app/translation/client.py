@@ -58,6 +58,9 @@ class TranslationDiagnostics:
     retry_model_call_ms: int | None = None
     ocr_ms: int | None = None
     text_translation_ms: int | None = None
+    ocr_raw_block_count: int | None = None
+    ocr_merged_block_count: int | None = None
+    ocr_prompt_block_count: int | None = None
 
 
 @dataclass(frozen=True)
@@ -301,6 +304,9 @@ def _parse_translation_diagnostics(value: Any) -> TranslationDiagnostics | None:
         retry_model_call_ms=_optional_int(value.get("retry_model_call_ms")),
         ocr_ms=_optional_int(value.get("ocr_ms")),
         text_translation_ms=_optional_int(value.get("text_translation_ms")),
+        ocr_raw_block_count=_optional_int(value.get("ocr_raw_block_count")),
+        ocr_merged_block_count=_optional_int(value.get("ocr_merged_block_count")),
+        ocr_prompt_block_count=_optional_int(value.get("ocr_prompt_block_count")),
     )
 
 

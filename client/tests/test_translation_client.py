@@ -132,6 +132,9 @@ def test_translation_api_client_sends_translation_mode_and_parses_ocr_diagnostic
                     "text_translation_ms": 0,
                     "model_call_ms": 0,
                     "parse_ms": 0,
+                    "ocr_raw_block_count": 8,
+                    "ocr_merged_block_count": 3,
+                    "ocr_prompt_block_count": 2,
                 },
             },
         )
@@ -161,6 +164,9 @@ def test_translation_api_client_sends_translation_mode_and_parses_ocr_diagnostic
     assert result.diagnostics.translation_mode == "ocr_text"
     assert result.diagnostics.ocr_ms == 42
     assert result.diagnostics.text_translation_ms == 0
+    assert result.diagnostics.ocr_raw_block_count == 8
+    assert result.diagnostics.ocr_merged_block_count == 3
+    assert result.diagnostics.ocr_prompt_block_count == 2
 
 
 def test_translation_api_client_optimizes_large_upload_and_scales_bboxes():

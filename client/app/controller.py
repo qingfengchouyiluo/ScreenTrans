@@ -724,6 +724,7 @@ class ClientController:
             f"重试={diagnostics.retry_count} 次，"
             "最终成功=是。"
             f"{ClientController._format_translation_image_diagnostics(diagnostics)}"
+            f"{ClientController._format_ocr_block_diagnostics(diagnostics)}"
             f"{ClientController._format_translation_timing_diagnostics(diagnostics)}"
         )
 
@@ -780,6 +781,37 @@ class ClientController:
             return ""
 
         return f"耗时：{'，'.join(formatted)}。"
+
+    @staticmethod
+    def _format_ocr_block_diagnostics(
+        diagnostics: TranslationDiagnostics,
+    ) -> str:
+        if (
+            diagnostics.ocr_raw_block_count is None
+            and diagnostics.ocr_merged_block_count is None
+            and diagnostics.ocr_prompt_block_count is None
+        ):
+            return ""
+
+        raw_count = (
+            "-"
+            if diagnostics.ocr_raw_block_count is None
+            else str(diagnostics.ocr_raw_block_count)
+        )
+        merged_count = (
+            "-"
+            if diagnostics.ocr_merged_block_count is None
+            else str(diagnostics.ocr_merged_block_count)
+        )
+        prompt_count = (
+            "-"
+            if diagnostics.ocr_prompt_block_count is None
+            else str(diagnostics.ocr_prompt_block_count)
+        )
+        return (
+            f"OCR文本块：原始={raw_count}，合并={merged_count}，"
+            f"发送文本模型={prompt_count}。"
+        )
 
     @staticmethod
     def _format_slow_translation_guidance(

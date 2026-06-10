@@ -308,6 +308,53 @@ def test_openai_compatible_provider_ocr_fast_mode_deduplicates_prompt_text():
     ]
 
 
+def test_openai_compatible_provider_ocr_fast_mode_merges_adjacent_lines():
+    provider, client, _ocr_engine = make_provider_with_ocr(
+        json.dumps(
+            {
+                "translations": [
+                    {"id": "ocr-1", "translated_text": "合并后的段落"},
+                ]
+            }
+        ),
+        [
+            OcrTextBlock(
+                id="ocr-1",
+                bbox=[10, 20, 80, 12],
+                text="First line",
+                confidence=0.9,
+            ),
+            OcrTextBlock(
+                id="ocr-2",
+                bbox=[12, 35, 78, 12],
+                text="Second line",
+                confidence=0.8,
+            ),
+        ],
+    )
+
+    result = provider.translate_image(
+        image=make_uploaded_image(),
+        target_language="zh-CN",
+        source_language="auto",
+        translation_mode="ocr_text",
+    )
+
+    content = client.chat.completions.calls[0]["messages"][0]["content"]
+    assert '"id":"ocr-1"' in content
+    assert '"id":"ocr-2"' not in content
+    assert len(result.blocks) == 1
+    assert result.blocks[0].id == "ocr-1"
+    assert result.blocks[0].bbox == [10, 20, 80, 27]
+    assert result.blocks[0].source_text == "First line\nSecond line"
+    assert result.blocks[0].translated_text == "合并后的段落"
+    assert result.blocks[0].confidence == 0.8
+    assert result.diagnostics is not None
+    assert result.diagnostics.ocr_raw_block_count == 2
+    assert result.diagnostics.ocr_merged_block_count == 1
+    assert result.diagnostics.ocr_prompt_block_count == 1
+
+
 def test_openai_compatible_provider_ocr_fast_mode_returns_zero_blocks_without_model_call():
     provider, client, _ocr_engine = make_provider_with_ocr(
         json.dumps({"translations": []}),
