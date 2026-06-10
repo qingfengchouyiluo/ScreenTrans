@@ -615,6 +615,7 @@ def test_main_window_history_page_uses_persisted_summary_records(tmp_path):
         assert "最新译文摘要" in summary
 
         window.history_copy_buttons[0].click()
+        app.processEvents()
 
         assert QApplication.clipboard().text() == "最新译文摘要"
         assert "已复制译文" in window.event_log.toPlainText()
