@@ -9,8 +9,10 @@ from client.app.config import load_config
 from client.app.config import save_hotkeys
 from client.app.config import save_target_language
 from client.app.config import save_translation_mode
+from client.app.config import save_translation_speed
 from client.app.config import TARGET_LANGUAGE_OPTIONS
 from client.app.config import TRANSLATION_MODE_OPTIONS
+from client.app.config import TRANSLATION_SPEED_OPTIONS
 from client.app.controller import ClientController
 from client.app.hotkeys import (
     HotkeyAction,
@@ -60,7 +62,8 @@ def run_smoke_test() -> int:
         f"client smoke ok: app={config.app_name}; "
         f"version={config.app_version}; qt={status}; "
         f"backend={config.backend_url}; language={config.target_language}; "
-        f"translation_mode={config.translation_mode}"
+        f"translation_mode={config.translation_mode}; "
+        f"translation_speed={config.translation_speed}"
     )
     return 0
 
@@ -154,6 +157,7 @@ def run_app() -> int:
         translation_task_runner=QtTranslationTaskRunner(),
         target_language=config.target_language,
         translation_mode=config.translation_mode,
+        translation_speed=config.translation_speed,
         client_version=config.app_version,
         translation_result_sink=handle_translation_result,
         state_changed_sink=refresh_pinboard_status,
@@ -183,6 +187,18 @@ def run_app() -> int:
 
         label = TRANSLATION_MODE_OPTIONS.get(translation_mode, translation_mode)
         window.record_system_message(f"翻译模式已保存：{label} ({translation_mode})。")
+
+    def handle_translation_speed_changed(translation_speed: str) -> None:
+        controller.set_translation_speed(translation_speed)
+        try:
+            save_translation_speed(config.settings_path, translation_speed)
+        except Exception as exc:
+            logger.exception("Unable to save translation speed")
+            window.record_system_message(f"保存速度策略失败：{exc}")
+            return
+
+        label = TRANSLATION_SPEED_OPTIONS.get(translation_speed, translation_speed)
+        window.record_system_message(f"速度策略已保存：{label} ({translation_speed})。")
 
     def refresh_backend_health() -> None:
         try:
@@ -236,6 +252,7 @@ def run_app() -> int:
 
     window.target_language_changed.connect(handle_target_language_changed)
     window.translation_mode_changed.connect(handle_translation_mode_changed)
+    window.translation_speed_changed.connect(handle_translation_speed_changed)
     window.api_config_save_requested.connect(handle_api_config_save)
     window.backend_test_requested.connect(refresh_backend_health)
     window.readme_open_requested.connect(handle_readme_open)

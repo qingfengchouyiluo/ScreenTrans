@@ -23,6 +23,13 @@ _SLOW_TRANSLATION_MS = 15_000
 _AUTO_OCR_AREA_THRESHOLD = 450_000
 _AUTO_OCR_WIDTH_THRESHOLD = 900
 _AUTO_OCR_HEIGHT_THRESHOLD = 520
+_FAST_AUTO_OCR_AREA_THRESHOLD = 120_000
+_FAST_AUTO_OCR_WIDTH_THRESHOLD = 520
+_FAST_AUTO_OCR_HEIGHT_THRESHOLD = 320
+_QUALITY_AUTO_OCR_AREA_THRESHOLD = 900_000
+_QUALITY_AUTO_OCR_WIDTH_THRESHOLD = 1400
+_QUALITY_AUTO_OCR_HEIGHT_THRESHOLD = 900
+_TRANSLATION_SPEEDS = {"balanced", "fast", "quality"}
 
 
 class ManualSelectionSession(Protocol):
@@ -69,6 +76,7 @@ class ClientController:
         target_language: str,
         client_version: str,
         translation_mode: str = "vision",
+        translation_speed: str = "balanced",
         translation_result_sink: Callable[[TranslationResult], None] | None = None,
         state_changed_sink: Callable[[], None] | None = None,
         translation_activity_sink: Callable[[bool], None] | None = None,
@@ -86,6 +94,7 @@ class ClientController:
         self._translation_task_runner = translation_task_runner
         self._target_language = target_language
         self._translation_mode = translation_mode
+        self._translation_speed = self._normalize_translation_speed(translation_speed)
         self._client_version = client_version
         self._translation_result_sink = translation_result_sink
         self._state_changed_sink = state_changed_sink
@@ -105,6 +114,10 @@ class ClientController:
         return self._translation_mode
 
     @property
+    def translation_speed(self) -> str:
+        return self._translation_speed
+
+    @property
     def active_translation_mode(self) -> str:
         return self._active_translation_mode or self._translation_mode
 
@@ -115,6 +128,10 @@ class ClientController:
     def set_translation_mode(self, translation_mode: str) -> None:
         self._translation_mode = translation_mode
         self._log(f"翻译模式已切换为 {self._format_current_translation_mode_label()}。")
+
+    def set_translation_speed(self, translation_speed: str) -> None:
+        self._translation_speed = self._normalize_translation_speed(translation_speed)
+        self._log(f"速度策略已切换为 {self._format_translation_speed_label()}。")
 
     def handle_hotkey_action(self, action: HotkeyAction) -> None:
         message = describe_hotkey_action(action)
@@ -284,6 +301,7 @@ class ClientController:
         self._log(
             f"当前翻译模式：{self._format_current_translation_mode_label()}。"
             f"本次实际模式：{self._format_translation_mode_label(effective_translation_mode)}。"
+            f"速度策略：{self._format_translation_speed_label()}。"
             "翻译完成后会显示图片体积、OCR 耗时、模型翻译耗时和总耗时。"
         )
         self._log("翻译阶段：准备图片和上传请求。")
@@ -467,6 +485,8 @@ class ClientController:
     ) -> bool:
         if self._translation_mode != "auto" or translation_mode != "ocr_text":
             return False
+        if self._translation_speed == "fast":
+            return False
 
         message = str(exc)
         return (
@@ -481,6 +501,8 @@ class ClientController:
         result: TranslationResult,
     ) -> bool:
         if self._translation_mode != "auto" or translation_mode != "ocr_text":
+            return False
+        if self._translation_speed == "fast":
             return False
         if result.blocks:
             return False
@@ -750,13 +772,48 @@ class ClientController:
             return self._translation_mode
 
         area = screenshot.width * screenshot.height
+        area_threshold, width_threshold, height_threshold = (
+            self._auto_ocr_thresholds_for_speed()
+        )
         if (
-            area >= _AUTO_OCR_AREA_THRESHOLD
-            or screenshot.width >= _AUTO_OCR_WIDTH_THRESHOLD
-            or screenshot.height >= _AUTO_OCR_HEIGHT_THRESHOLD
+            area >= area_threshold
+            or screenshot.width >= width_threshold
+            or screenshot.height >= height_threshold
         ):
             return "ocr_text"
         return "vision"
+
+    def _auto_ocr_thresholds_for_speed(self) -> tuple[int, int, int]:
+        if self._translation_speed == "fast":
+            return (
+                _FAST_AUTO_OCR_AREA_THRESHOLD,
+                _FAST_AUTO_OCR_WIDTH_THRESHOLD,
+                _FAST_AUTO_OCR_HEIGHT_THRESHOLD,
+            )
+        if self._translation_speed == "quality":
+            return (
+                _QUALITY_AUTO_OCR_AREA_THRESHOLD,
+                _QUALITY_AUTO_OCR_WIDTH_THRESHOLD,
+                _QUALITY_AUTO_OCR_HEIGHT_THRESHOLD,
+            )
+        return (
+            _AUTO_OCR_AREA_THRESHOLD,
+            _AUTO_OCR_WIDTH_THRESHOLD,
+            _AUTO_OCR_HEIGHT_THRESHOLD,
+        )
+
+    def _format_translation_speed_label(self) -> str:
+        if self._translation_speed == "fast":
+            return "速度优先"
+        if self._translation_speed == "quality":
+            return "质量优先"
+        return "平衡"
+
+    @staticmethod
+    def _normalize_translation_speed(translation_speed: str) -> str:
+        if translation_speed in _TRANSLATION_SPEEDS:
+            return translation_speed
+        return "balanced"
 
     @staticmethod
     def _format_diagnostic_translation_mode(translation_mode: str) -> str:

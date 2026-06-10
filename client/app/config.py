@@ -9,6 +9,7 @@ from client.app.settings.defaults import (
     DEFAULT_BACKEND_URL,
     DEFAULT_TARGET_LANGUAGE,
     DEFAULT_TRANSLATION_MODE,
+    DEFAULT_TRANSLATION_SPEED,
 )
 from client.app.settings.store import default_settings_path, load_user_settings
 from client.app.settings.store import save_user_settings
@@ -38,6 +39,12 @@ TRANSLATION_MODE_OPTIONS: dict[str, str] = {
     "ocr_text": "OCR 快速模式",
 }
 
+TRANSLATION_SPEED_OPTIONS: dict[str, str] = {
+    "balanced": "平衡（推荐）",
+    "fast": "速度优先",
+    "quality": "质量优先",
+}
+
 
 @dataclass(frozen=True)
 class ClientConfig:
@@ -53,6 +60,7 @@ class ClientConfig:
     translation_history_path: Path = field(default_factory=Path)
     translation_history: list[TranslationHistoryEntry] = field(default_factory=list)
     translation_mode: str = DEFAULT_TRANSLATION_MODE
+    translation_speed: str = DEFAULT_TRANSLATION_SPEED
 
 
 def load_config(settings_path: Path | None = None) -> ClientConfig:
@@ -72,6 +80,12 @@ def load_config(settings_path: Path | None = None) -> ClientConfig:
             stored.get("translation_mode", DEFAULT_TRANSLATION_MODE),
         )
     )
+    translation_speed = normalize_translation_speed(
+        os.getenv(
+            "SCREENSHOT_TRANSLATOR_TRANSLATION_SPEED",
+            stored.get("translation_speed", DEFAULT_TRANSLATION_SPEED),
+        )
+    )
 
     return ClientConfig(
         app_name="ScreenTrans",
@@ -82,6 +96,7 @@ def load_config(settings_path: Path | None = None) -> ClientConfig:
         ),
         target_language=target_language,
         translation_mode=translation_mode,
+        translation_speed=translation_speed,
         settings_path=resolved_settings_path,
         local_server_config_path=local_config_path,
         local_server_config=load_local_server_config(local_config_path),
@@ -123,6 +138,23 @@ def normalize_translation_mode(mode: object) -> str:
 def save_translation_mode(settings_path: Path, translation_mode: str) -> None:
     settings = load_user_settings(settings_path)
     settings["translation_mode"] = normalize_translation_mode(translation_mode)
+    save_user_settings(settings_path, settings)
+
+
+def normalize_translation_speed(speed: object) -> str:
+    if not isinstance(speed, str):
+        return DEFAULT_TRANSLATION_SPEED
+
+    normalized = speed.strip()
+    if normalized in TRANSLATION_SPEED_OPTIONS:
+        return normalized
+
+    return DEFAULT_TRANSLATION_SPEED
+
+
+def save_translation_speed(settings_path: Path, translation_speed: str) -> None:
+    settings = load_user_settings(settings_path)
+    settings["translation_speed"] = normalize_translation_speed(translation_speed)
     save_user_settings(settings_path, settings)
 
 

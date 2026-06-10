@@ -33,6 +33,7 @@ from client.app.config import (
     ClientConfig,
     TARGET_LANGUAGE_OPTIONS,
     TRANSLATION_MODE_OPTIONS,
+    TRANSLATION_SPEED_OPTIONS,
 )
 from client.app.hotkeys import (
     HotkeyAction,
@@ -76,6 +77,7 @@ def load_screentrans_icon() -> QIcon:
 class ClientMainWindow(QMainWindow):
     target_language_changed = Signal(str)
     translation_mode_changed = Signal(str)
+    translation_speed_changed = Signal(str)
     api_config_save_requested = Signal(object)
     hotkeys_save_requested = Signal(object)
     backend_test_requested = Signal()
@@ -121,6 +123,16 @@ class ClientMainWindow(QMainWindow):
             self._translation_mode_index_changed
         )
 
+        self.translation_speed_combo = QComboBox()
+        for speed, label in TRANSLATION_SPEED_OPTIONS.items():
+            self.translation_speed_combo.addItem(f"{label} ({speed})", speed)
+        speed_index = self.translation_speed_combo.findData(config.translation_speed)
+        if speed_index >= 0:
+            self.translation_speed_combo.setCurrentIndex(speed_index)
+        self.translation_speed_combo.currentIndexChanged.connect(
+            self._translation_speed_index_changed
+        )
+
         self.backend_label = QLabel(config.backend_url)
         self.connection_label = QLabel("检查中...")
         self.provider_label = QLabel("检查中...")
@@ -141,6 +153,7 @@ class ClientMainWindow(QMainWindow):
         settings_layout = QFormLayout()
         settings_layout.addRow("目标语言", self.target_language_combo)
         settings_layout.addRow("翻译模式", self.translation_mode_combo)
+        settings_layout.addRow("速度策略", self.translation_speed_combo)
         self.translation_group = QGroupBox("翻译设置")
         self.translation_group.setObjectName("SectionGroup")
         self.translation_group.setLayout(settings_layout)
@@ -363,6 +376,9 @@ class ClientMainWindow(QMainWindow):
     def current_translation_mode(self) -> str:
         return str(self.translation_mode_combo.currentData())
 
+    def current_translation_speed(self) -> str:
+        return str(self.translation_speed_combo.currentData())
+
     def current_hotkeys(self) -> HotkeyMap:
         return HotkeyMap(
             capture=str(self.capture_hotkey_combo.currentData()),
@@ -574,6 +590,9 @@ class ClientMainWindow(QMainWindow):
 
     def _translation_mode_index_changed(self, _index: int) -> None:
         self.translation_mode_changed.emit(self.current_translation_mode())
+
+    def _translation_speed_index_changed(self, _index: int) -> None:
+        self.translation_speed_changed.emit(self.current_translation_speed())
 
     def _create_hotkey_combo(self, selected_hotkey: str) -> QComboBox:
         combo = QComboBox()

@@ -296,6 +296,7 @@ def create_controller(
     | None = None,
     target_language: str = "zh-CN",
     translation_mode: str = "vision",
+    translation_speed: str = "balanced",
     client_version: str = "0.1.0",
     translation_result_sink: Callable[[TranslationResult], None] | None = None,
     state_changed_sink: Callable[[], None] | None = None,
@@ -316,6 +317,7 @@ def create_controller(
         or ImmediateTranslationTaskRunner(),
         target_language=target_language,
         translation_mode=translation_mode,
+        translation_speed=translation_speed,
         client_version=client_version,
         translation_result_sink=translation_result_sink,
         state_changed_sink=state_changed_sink,
@@ -639,6 +641,7 @@ def test_translate_hotkey_starts_background_task_then_pins_result():
     assert messages[-3] == (
         "当前翻译模式：视觉模型模式。"
         "本次实际模式：视觉模型模式。"
+        "速度策略：平衡。"
         "翻译完成后会显示图片体积、OCR 耗时、模型翻译耗时和总耗时。"
     )
     assert messages[-2] == "翻译阶段：准备图片和上传请求。"
@@ -1036,6 +1039,56 @@ def test_translate_hotkey_auto_mode_uses_ocr_for_large_screenshot():
     assert "翻译阶段：OCR 识别中，随后进入文本模型翻译中。" in messages
 
 
+def test_translate_hotkey_auto_fast_speed_uses_ocr_for_medium_screenshot():
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=1, y=2, width=640, height=360),
+        width=640,
+        height=360,
+        png_bytes=b"png",
+    )
+    state = ClientState(latest_screenshot=screenshot)
+    messages: list[str] = []
+    translation_client = FakeTranslationClient()
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        translation_client=translation_client,
+        translation_mode="auto",
+        translation_speed="fast",
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+
+    assert controller.translation_speed == "fast"
+    assert translation_client.translation_modes == ["ocr_text"]
+    assert any("速度策略：速度优先。" in message for message in messages)
+
+
+def test_translate_hotkey_auto_quality_speed_keeps_medium_screenshot_on_vision():
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=1, y=2, width=1200, height=700),
+        width=1200,
+        height=700,
+        png_bytes=b"png",
+    )
+    state = ClientState(latest_screenshot=screenshot)
+    messages: list[str] = []
+    translation_client = FakeTranslationClient()
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        translation_client=translation_client,
+        translation_mode="auto",
+        translation_speed="quality",
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+
+    assert controller.translation_speed == "quality"
+    assert translation_client.translation_modes == ["vision"]
+    assert any("速度策略：质量优先。" in message for message in messages)
+
+
 def test_translate_hotkey_auto_mode_falls_back_to_vision_for_empty_ocr_result():
     screenshot = CapturedScreenshot(
         region=ScreenRegion(x=1, y=2, width=1200, height=800),
@@ -1109,6 +1162,51 @@ def test_translate_hotkey_auto_mode_falls_back_to_vision_for_empty_ocr_result():
         "自动模式兜底：OCR 快速模式未得到可用结果，已改用视觉模型完成。"
         in messages
     )
+
+
+def test_translate_hotkey_auto_fast_speed_does_not_fallback_for_empty_ocr_result():
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=1, y=2, width=640, height=360),
+        width=640,
+        height=360,
+        png_bytes=b"png",
+    )
+    ocr_result = TranslationResult(
+        request_id="ocr_empty",
+        source_language="auto",
+        target_language="zh-CN",
+        image_width=640,
+        image_height=360,
+        blocks=[],
+        diagnostics=TranslationDiagnostics(
+            provider="openai_compatible",
+            model="local-text-model",
+            real_api=True,
+            image_width=640,
+            image_height=360,
+            block_count=0,
+            parser_fallback_used=False,
+            parser_mode="ocr_no_text",
+            translation_mode="ocr_text",
+            zero_blocks=True,
+        ),
+    )
+    state = ClientState(latest_screenshot=screenshot)
+    messages: list[str] = []
+    translation_client = SequenceTranslationClient([ocr_result])
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        translation_client=translation_client,
+        translation_mode="auto",
+        translation_speed="fast",
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+
+    assert translation_client.translation_modes == ["ocr_text"]
+    assert state.latest_translation_request_id == "ocr_empty"
+    assert not any("自动模式兜底" in message for message in messages)
 
 
 def test_translate_hotkey_auto_mode_falls_back_to_vision_when_ocr_unavailable():

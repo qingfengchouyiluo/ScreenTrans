@@ -55,6 +55,12 @@ def test_main_window_exposes_language_and_backend_status_controls(tmp_path):
         ]
         assert mode_codes == ["auto", "vision", "ocr_text"]
         assert window.current_translation_mode() == "auto"
+        speed_codes = [
+            window.translation_speed_combo.itemData(index)
+            for index in range(window.translation_speed_combo.count())
+        ]
+        assert speed_codes == ["balanced", "fast", "quality"]
+        assert window.current_translation_speed() == "balanced"
 
         window.set_backend_connected("openai_compatible")
         window.set_last_request_id("openai_compatible_123")
@@ -149,6 +155,36 @@ def test_main_window_exposes_translation_mode_setting(tmp_path):
 
         assert changed_modes == ["vision"]
         assert window.current_translation_mode() == "vision"
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_main_window_exposes_translation_speed_setting(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.1.0",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=Path(tmp_path / "server.local.ps1"),
+        local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
+        translation_speed="fast",
+    )
+    window = ClientMainWindow(config)
+    changed_speeds: list[str] = []
+    window.translation_speed_changed.connect(changed_speeds.append)
+
+    try:
+        assert window.current_translation_speed() == "fast"
+
+        speed_index = window.translation_speed_combo.findData("quality")
+        window.translation_speed_combo.setCurrentIndex(speed_index)
+
+        assert changed_speeds == ["quality"]
+        assert window.current_translation_speed() == "quality"
     finally:
         window.close()
         app.processEvents()
