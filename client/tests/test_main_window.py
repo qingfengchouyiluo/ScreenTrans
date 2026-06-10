@@ -35,6 +35,7 @@ def test_main_window_exposes_language_and_backend_status_controls(tmp_path):
             base_url="http://127.0.0.1:8317/v1",
             api_key="test-key",
             model="test-vision-model",
+            text_model="test-text-model",
         ),
         help_readme_path=Path(tmp_path / "README.txt"),
     )
@@ -48,6 +49,12 @@ def test_main_window_exposes_language_and_backend_status_controls(tmp_path):
 
         assert language_codes == ["zh-CN", "en", "ja", "ko"]
         assert window.current_target_language() == "ja"
+        mode_codes = [
+            window.translation_mode_combo.itemData(index)
+            for index in range(window.translation_mode_combo.count())
+        ]
+        assert mode_codes == ["vision", "ocr_text"]
+        assert window.current_translation_mode() == "vision"
 
         window.set_backend_connected("openai_compatible")
         window.set_last_request_id("openai_compatible_123")
@@ -58,6 +65,7 @@ def test_main_window_exposes_language_and_backend_status_controls(tmp_path):
         assert window.api_provider_combo.currentData() == "openai_compatible"
         assert window.api_base_url_edit.text() == "http://127.0.0.1:8317/v1"
         assert window.api_model_edit.text() == "test-vision-model"
+        assert window.api_text_model_edit.text() == "test-text-model"
         assert window.api_key_edit.echoMode() == QLineEdit.EchoMode.Password
         assert window.setup_status_label.text() == "正在检查后端和 API 配置..."
     finally:
@@ -89,6 +97,7 @@ def test_main_window_emits_api_config_save_and_backend_test_signals(tmp_path):
         window.api_base_url_edit.setText("http://127.0.0.1:8317/v1")
         window.api_key_edit.setText("test-key")
         window.api_model_edit.setText("test-vision-model")
+        window.api_text_model_edit.setText("test-text-model")
 
         window.show_api_key_checkbox.setChecked(True)
         assert window.api_key_edit.echoMode() == QLineEdit.EchoMode.Normal
@@ -102,9 +111,40 @@ def test_main_window_emits_api_config_save_and_backend_test_signals(tmp_path):
                 base_url="http://127.0.0.1:8317/v1",
                 api_key="test-key",
                 model="test-vision-model",
+                text_model="test-text-model",
             )
         ]
         assert backend_tests == [True]
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_main_window_exposes_translation_mode_setting(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.1.0",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=Path(tmp_path / "server.local.ps1"),
+        local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
+        translation_mode="ocr_text",
+    )
+    window = ClientMainWindow(config)
+    changed_modes: list[str] = []
+    window.translation_mode_changed.connect(changed_modes.append)
+
+    try:
+        assert window.current_translation_mode() == "ocr_text"
+
+        mode_index = window.translation_mode_combo.findData("vision")
+        window.translation_mode_combo.setCurrentIndex(mode_index)
+
+        assert changed_modes == ["vision"]
+        assert window.current_translation_mode() == "vision"
     finally:
         window.close()
         app.processEvents()
@@ -165,6 +205,7 @@ def test_main_window_home_status_cards_update_from_backend_health(tmp_path):
             real_api=True,
             base_url="http://127.0.0.1:8317/v1",
             model="test-vision-model",
+            text_model="test-text-model",
             provider_configured=True,
         )
         window.set_last_request_id("openai_compatible_123")
@@ -797,13 +838,15 @@ def test_main_window_uses_chinese_interface_text(tmp_path):
         assert "显示 API Key" in checkbox_texts
         assert "Base URL" in window.first_use_help_label.text()
         assert "API Key" in window.first_use_help_label.text()
-        assert "模型名称" in window.first_use_help_label.text()
+        assert "视觉模型" in window.first_use_help_label.text()
+        assert "文本翻译模型" in window.first_use_help_label.text()
 
         window.set_backend_connected(
             provider="openai_compatible",
             real_api=True,
             base_url="http://127.0.0.1:8317/v1",
             model="test-vision-model",
+            text_model="test-text-model",
             provider_configured=True,
         )
         window.set_last_request_id("openai_compatible_123")
@@ -813,6 +856,7 @@ def test_main_window_uses_chinese_interface_text(tmp_path):
         assert window.real_api_label.text() == "是"
         assert window.active_base_url_label.text() == "http://127.0.0.1:8317/v1"
         assert window.active_model_label.text() == "test-vision-model"
+        assert window.active_text_model_label.text() == "test-text-model"
         assert window.provider_configured_label.text() == "完整"
         assert window.request_id_label.text() == "openai_compatible_123"
         assert "已连接真实 API" in window.setup_status_label.text()
@@ -824,6 +868,8 @@ def test_main_window_uses_chinese_interface_text(tmp_path):
             "真实 API：",
             "当前 Base URL：",
             "当前模型：",
+            "当前视觉模型：",
+            "当前文本模型：",
             "服务配置：",
             "请求 ID：",
         ]
@@ -834,6 +880,7 @@ def test_main_window_uses_chinese_interface_text(tmp_path):
             window.real_api_label,
             window.active_base_url_label,
             window.active_model_label,
+            window.active_text_model_label,
             window.provider_configured_label,
             window.request_id_label,
         ]
@@ -927,7 +974,7 @@ def test_main_window_shows_first_use_guidance_for_incomplete_real_api(tmp_path):
         assert "真实 API 配置不完整" in window.setup_status_label.text()
         assert "Base URL" in window.setup_status_label.text()
         assert "API Key" in window.setup_status_label.text()
-        assert "模型名称" in window.setup_status_label.text()
+        assert "视觉模型" in window.setup_status_label.text()
     finally:
         window.close()
         app.processEvents()

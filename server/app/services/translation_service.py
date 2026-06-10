@@ -14,9 +14,11 @@ class TranslationService:
         image: UploadedImage,
         target_language: str,
         source_language: str = "auto",
+        translation_mode: str = "vision",
     ) -> TranslateImageResponse:
         return self._provider.translate_image(
             image=image,
             target_language=target_language,
             source_language=source_language,
+            translation_mode=translation_mode,
         )

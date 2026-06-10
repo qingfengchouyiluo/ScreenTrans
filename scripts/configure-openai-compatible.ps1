@@ -1,7 +1,8 @@
 param(
     [string]$BaseUrl,
     [string]$ApiKey,
-    [string]$Model
+    [string]$Model,
+    [string]$TextModel = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -50,7 +51,15 @@ if ([string]::IsNullOrWhiteSpace($ApiKey)) {
 }
 
 if ([string]::IsNullOrWhiteSpace($Model)) {
-    $Model = Read-RequiredValue -Prompt "OpenAI-compatible model name"
+    $Model = Read-RequiredValue -Prompt "OpenAI-compatible vision model name"
+}
+
+if ([string]::IsNullOrWhiteSpace($TextModel)) {
+    $TextModel = Read-Host "OpenAI-compatible text model name for OCR fast mode [leave empty to reuse vision model]"
+    if ($null -eq $TextModel) {
+        $TextModel = ""
+    }
+    $TextModel = $TextModel.Trim()
 }
 
 $ConfigPath = Join-Path $PSScriptRoot "server.local.ps1"
@@ -58,7 +67,8 @@ $Lines = @(
     '$env:TRANSLATION_PROVIDER = ''openai_compatible''',
     '$env:OPENAI_COMPATIBLE_BASE_URL = ''' + (Escape-PowerShellSingleQuotedString $BaseUrl) + '''',
     '$env:OPENAI_COMPATIBLE_API_KEY = ''' + (Escape-PowerShellSingleQuotedString $ApiKey) + '''',
-    '$env:OPENAI_COMPATIBLE_MODEL = ''' + (Escape-PowerShellSingleQuotedString $Model) + ''''
+    '$env:OPENAI_COMPATIBLE_MODEL = ''' + (Escape-PowerShellSingleQuotedString $Model) + '''',
+    '$env:OPENAI_COMPATIBLE_TEXT_MODEL = ''' + (Escape-PowerShellSingleQuotedString $TextModel) + ''''
 )
 
 Set-Content -LiteralPath $ConfigPath -Value $Lines -Encoding UTF8

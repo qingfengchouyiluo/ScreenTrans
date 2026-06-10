@@ -13,6 +13,7 @@ def make_config(
     openai_compatible_base_url: str | None = None,
     openai_compatible_api_key: str | None = None,
     openai_compatible_model: str | None = None,
+    openai_compatible_text_model: str | None = None,
 ) -> ServerConfig:
     return ServerConfig(
         app_name="test",
@@ -23,6 +24,7 @@ def make_config(
         openai_compatible_base_url=openai_compatible_base_url,
         openai_compatible_api_key=openai_compatible_api_key,
         openai_compatible_model=openai_compatible_model,
+        openai_compatible_text_model=openai_compatible_text_model,
     )
 
 
@@ -39,10 +41,12 @@ def test_create_translation_provider_returns_openai_compatible_provider():
             openai_compatible_base_url="http://127.0.0.1:8317/v1",
             openai_compatible_api_key="local-reverse-key",
             openai_compatible_model="local-vision-model",
+            openai_compatible_text_model="local-text-model",
         )
     )
 
     assert isinstance(provider, OpenAICompatibleTranslationProvider)
+    assert provider._config.text_model == "local-text-model"
 
 
 def test_create_translation_provider_treats_cpamc_as_openai_compatible_alias():

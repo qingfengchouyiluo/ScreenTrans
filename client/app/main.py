@@ -8,7 +8,9 @@ import sys
 from client.app.config import load_config
 from client.app.config import save_hotkeys
 from client.app.config import save_target_language
+from client.app.config import save_translation_mode
 from client.app.config import TARGET_LANGUAGE_OPTIONS
+from client.app.config import TRANSLATION_MODE_OPTIONS
 from client.app.controller import ClientController
 from client.app.hotkeys import (
     HotkeyAction,
@@ -57,7 +59,8 @@ def run_smoke_test() -> int:
     print(
         f"client smoke ok: app={config.app_name}; "
         f"version={config.app_version}; qt={status}; "
-        f"backend={config.backend_url}; language={config.target_language}"
+        f"backend={config.backend_url}; language={config.target_language}; "
+        f"translation_mode={config.translation_mode}"
     )
     return 0
 
@@ -127,6 +130,7 @@ def run_app() -> int:
         translation_renderer=TranslationOverlayRenderer(),
         translation_task_runner=QtTranslationTaskRunner(),
         target_language=config.target_language,
+        translation_mode=config.translation_mode,
         client_version=config.app_version,
         translation_result_sink=handle_translation_result,
         state_changed_sink=refresh_pinboard_status,
@@ -144,6 +148,18 @@ def run_app() -> int:
         label = TARGET_LANGUAGE_OPTIONS.get(target_language, target_language)
         window.record_system_message(f"目标语言已保存：{label} ({target_language})。")
 
+    def handle_translation_mode_changed(translation_mode: str) -> None:
+        controller.set_translation_mode(translation_mode)
+        try:
+            save_translation_mode(config.settings_path, translation_mode)
+        except Exception as exc:
+            logger.exception("Unable to save translation mode")
+            window.record_system_message(f"保存翻译模式失败：{exc}")
+            return
+
+        label = TRANSLATION_MODE_OPTIONS.get(translation_mode, translation_mode)
+        window.record_system_message(f"翻译模式已保存：{label} ({translation_mode})。")
+
     def refresh_backend_health() -> None:
         try:
             health = translation_client.get_backend_health()
@@ -159,6 +175,7 @@ def run_app() -> int:
             "后端已连接："
             f"provider={health.provider}；真实 API={real_api}；"
             f"配置={configured}；模型={health.openai_compatible_model or '无'}。"
+            f"文本模型={health.openai_compatible_effective_text_model or '无'}。"
         )
 
     def handle_api_config_save(local_config) -> None:
@@ -192,6 +209,7 @@ def run_app() -> int:
         window.record_system_message("已关闭所有贴图窗口。")
 
     window.target_language_changed.connect(handle_target_language_changed)
+    window.translation_mode_changed.connect(handle_translation_mode_changed)
     window.api_config_save_requested.connect(handle_api_config_save)
     window.backend_test_requested.connect(refresh_backend_health)
     window.readme_open_requested.connect(handle_readme_open)

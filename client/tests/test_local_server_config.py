@@ -20,6 +20,7 @@ def test_save_and_load_openai_compatible_local_server_config(tmp_path):
             base_url="http://127.0.0.1:8317/v1",
             api_key="test-key-with-'quote",
             model="test-vision-model",
+            text_model="test-text-model",
         ),
     )
 
@@ -30,6 +31,7 @@ def test_save_and_load_openai_compatible_local_server_config(tmp_path):
         base_url="http://127.0.0.1:8317/v1",
         api_key="test-key-with-'quote",
         model="test-vision-model",
+        text_model="test-text-model",
     )
 
 
@@ -40,6 +42,7 @@ def test_load_missing_local_server_config_defaults_to_mock(tmp_path):
     assert loaded.base_url == ""
     assert loaded.api_key == ""
     assert loaded.model == ""
+    assert loaded.text_model == ""
 
 
 def test_load_local_server_config_tolerates_multiline_single_quoted_values(tmp_path):
@@ -57,6 +60,9 @@ def test_load_local_server_config_tolerates_multiline_single_quoted_values(tmp_p
                 "$env:OPENAI_COMPATIBLE_MODEL = '",
                 "local-vision-model",
                 "'",
+                "$env:OPENAI_COMPATIBLE_TEXT_MODEL = '",
+                "local-text-model",
+                "'",
             ]
         )
         + "\n",
@@ -70,6 +76,7 @@ def test_load_local_server_config_tolerates_multiline_single_quoted_values(tmp_p
         base_url="http://127.0.0.1:8317/v1",
         api_key="local-file-key",
         model="local-vision-model",
+        text_model="local-text-model",
     )
 
 

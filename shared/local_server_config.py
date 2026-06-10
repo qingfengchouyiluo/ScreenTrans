@@ -17,6 +17,7 @@ class LocalServerConfig:
     base_url: str = ""
     api_key: str = ""
     model: str = ""
+    text_model: str = ""
 
 
 def default_local_server_config_path() -> Path:
@@ -62,6 +63,12 @@ def load_local_server_config(path: Path) -> LocalServerConfig:
             "CPAMC_MODEL",
             "OPENAI_MODEL",
         ),
+        text_model=_first_non_empty(
+            env,
+            "OPENAI_COMPATIBLE_TEXT_MODEL",
+            "CPAMC_TEXT_MODEL",
+            "OPENAI_TEXT_MODEL",
+        ),
     )
 
 
@@ -80,6 +87,10 @@ def save_local_server_config(path: Path, config: LocalServerConfig) -> None:
         (
             "$env:OPENAI_COMPATIBLE_MODEL = "
             f"'{_escape_powershell_value(config.model.strip())}'"
+        ),
+        (
+            "$env:OPENAI_COMPATIBLE_TEXT_MODEL = "
+            f"'{_escape_powershell_value(config.text_model.strip())}'"
         ),
     ]
     path.parent.mkdir(parents=True, exist_ok=True)

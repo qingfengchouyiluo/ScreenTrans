@@ -29,7 +29,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from client.app.config import ClientConfig, TARGET_LANGUAGE_OPTIONS
+from client.app.config import (
+    ClientConfig,
+    TARGET_LANGUAGE_OPTIONS,
+    TRANSLATION_MODE_OPTIONS,
+)
 from client.app.hotkeys import (
     HotkeyAction,
     HotkeyMap,
@@ -71,6 +75,7 @@ def load_screentrans_icon() -> QIcon:
 
 class ClientMainWindow(QMainWindow):
     target_language_changed = Signal(str)
+    translation_mode_changed = Signal(str)
     api_config_save_requested = Signal(object)
     hotkeys_save_requested = Signal(object)
     backend_test_requested = Signal()
@@ -104,12 +109,23 @@ class ClientMainWindow(QMainWindow):
             self._target_language_index_changed
         )
 
+        self.translation_mode_combo = QComboBox()
+        for mode, label in TRANSLATION_MODE_OPTIONS.items():
+            self.translation_mode_combo.addItem(f"{label} ({mode})", mode)
+        mode_index = self.translation_mode_combo.findData(config.translation_mode)
+        if mode_index >= 0:
+            self.translation_mode_combo.setCurrentIndex(mode_index)
+        self.translation_mode_combo.currentIndexChanged.connect(
+            self._translation_mode_index_changed
+        )
+
         self.backend_label = QLabel(config.backend_url)
         self.connection_label = QLabel("检查中...")
         self.provider_label = QLabel("检查中...")
         self.real_api_label = QLabel("检查中...")
         self.active_base_url_label = QLabel("检查中...")
         self.active_model_label = QLabel("检查中...")
+        self.active_text_model_label = QLabel("检查中...")
         self.provider_configured_label = QLabel("检查中...")
         self.request_id_label = QLabel("无")
         self.home_language_value_label = QLabel(self._current_target_language_label())
@@ -120,6 +136,7 @@ class ClientMainWindow(QMainWindow):
 
         settings_layout = QFormLayout()
         settings_layout.addRow("目标语言", self.target_language_combo)
+        settings_layout.addRow("翻译模式", self.translation_mode_combo)
         self.translation_group = QGroupBox("翻译设置")
         self.translation_group.setObjectName("SectionGroup")
         self.translation_group.setLayout(settings_layout)
@@ -170,11 +187,14 @@ class ClientMainWindow(QMainWindow):
         self.api_key_edit.setPlaceholderText("API Key")
         self.api_model_edit = QLineEdit(config.local_server_config.model)
         self.api_model_edit.setPlaceholderText("视觉模型名称")
+        self.api_text_model_edit = QLineEdit(config.local_server_config.text_model)
+        self.api_text_model_edit.setPlaceholderText("文本翻译模型名称，可留空")
         for field in (
             self.api_provider_combo,
             self.api_base_url_edit,
             self.api_key_edit,
             self.api_model_edit,
+            self.api_text_model_edit,
         ):
             field.setMinimumHeight(30)
 
@@ -210,7 +230,8 @@ class ClientMainWindow(QMainWindow):
         self.api_layout.addRow("Base URL", self.api_base_url_edit)
         self.api_layout.addRow("API Key", self.api_key_edit)
         self.api_layout.addRow("", self.show_api_key_checkbox)
-        self.api_layout.addRow("模型名称", self.api_model_edit)
+        self.api_layout.addRow("视觉模型", self.api_model_edit)
+        self.api_layout.addRow("文本翻译模型", self.api_text_model_edit)
         self.api_layout.addRow("", api_buttons_layout)
         self.api_group = QGroupBox("API 配置")
         self.api_group.setObjectName("SectionGroup")
@@ -221,7 +242,8 @@ class ClientMainWindow(QMainWindow):
             "首次使用时，请先选择 OpenAI 兼容服务，然后填写：\n"
             "Base URL：你的本地反代或中转站地址，例如 http://127.0.0.1:8317/v1。\n"
             "API Key：你的反代或中转站提供的 Key，软件不会做格式校验。\n"
-            "模型名称：接口里实际可用的视觉模型名称。\n"
+            "视觉模型：接口里实际可用的看图模型名称。\n"
+            "文本翻译模型：OCR 快速模式优先使用的文本模型，可留空回退到视觉模型。\n"
             "保存后请重启后端或重新运行 Start ScreenTrans.bat。"
         )
         self.first_use_help_label.setWordWrap(True)
@@ -241,7 +263,8 @@ class ClientMainWindow(QMainWindow):
         backend_status_layout.addRow("服务类型", self.provider_label)
         backend_status_layout.addRow("真实 API", self.real_api_label)
         backend_status_layout.addRow("当前 Base URL", self.active_base_url_label)
-        backend_status_layout.addRow("当前模型", self.active_model_label)
+        backend_status_layout.addRow("当前视觉模型", self.active_model_label)
+        backend_status_layout.addRow("当前文本模型", self.active_text_model_label)
         backend_status_layout.addRow(
             "服务配置",
             self.provider_configured_label,
@@ -318,6 +341,9 @@ class ClientMainWindow(QMainWindow):
     def current_target_language(self) -> str:
         return str(self.target_language_combo.currentData())
 
+    def current_translation_mode(self) -> str:
+        return str(self.translation_mode_combo.currentData())
+
     def current_hotkeys(self) -> HotkeyMap:
         return HotkeyMap(
             capture=str(self.capture_hotkey_combo.currentData()),
@@ -349,6 +375,7 @@ class ClientMainWindow(QMainWindow):
         real_api: bool | None = None,
         base_url: str = "",
         model: str = "",
+        text_model: str = "",
         provider_configured: bool | None = None,
     ) -> None:
         self.connection_label.setText("已连接")
@@ -369,6 +396,10 @@ class ClientMainWindow(QMainWindow):
             self.active_model_label.setText(model)
         else:
             self.active_model_label.setText("无")
+        if text_model:
+            self.active_text_model_label.setText(text_model)
+        else:
+            self.active_text_model_label.setText(model or "无")
         if provider_configured is not None:
             configured = "完整" if provider_configured else "不完整"
             self.provider_configured_label.setText(configured)
@@ -390,6 +421,7 @@ class ClientMainWindow(QMainWindow):
         self.home_real_api_value_label.setText("不可用")
         self.active_base_url_label.setText("不可用")
         self.active_model_label.setText("不可用")
+        self.active_text_model_label.setText("不可用")
         self.provider_configured_label.setText("不可用")
         self.setup_status_label.setText(
             "后端未连接。请通过 Start ScreenTrans.bat 启动软件，"
@@ -403,6 +435,7 @@ class ClientMainWindow(QMainWindow):
             real_api=health.real_api,
             base_url=health.openai_compatible_base_url,
             model=health.openai_compatible_model,
+            text_model=health.openai_compatible_effective_text_model,
             provider_configured=health.provider_configured,
         )
 
@@ -484,6 +517,9 @@ class ClientMainWindow(QMainWindow):
         self._refresh_home_current_state_summary()
         self.target_language_changed.emit(self.current_target_language())
 
+    def _translation_mode_index_changed(self, _index: int) -> None:
+        self.translation_mode_changed.emit(self.current_translation_mode())
+
     def _create_hotkey_combo(self, selected_hotkey: str) -> QComboBox:
         combo = QComboBox()
         for hotkey in SUPPORTED_FUNCTION_HOTKEYS:
@@ -516,6 +552,7 @@ class ClientMainWindow(QMainWindow):
             base_url=self.api_base_url_edit.text().strip(),
             api_key=self.api_key_edit.text().strip(),
             model=self.api_model_edit.text().strip(),
+            text_model=self.api_text_model_edit.text().strip(),
         )
 
     def _show_api_key_toggled(self, checked: bool) -> None:
@@ -551,13 +588,13 @@ class ClientMainWindow(QMainWindow):
         if provider == "mock" or real_api is False:
             self.setup_status_label.setText(
                 "当前正在使用模拟翻译。若要翻译真实截图，请先配置 API：在 API 配置中选择 "
-                "OpenAI 兼容，填写 Base URL、API Key 和模型名称，然后保存并重启后端。"
+                "OpenAI 兼容，填写 Base URL、API Key、视觉模型和文本翻译模型，然后保存并重启后端。"
             )
             return
 
         if real_api and provider_configured is False:
             self.setup_status_label.setText(
-                "真实 API 配置不完整。请补齐 Base URL、API Key 和模型名称，"
+                "真实 API 配置不完整。请补齐 Base URL、API Key 和视觉模型，"
                 "保存后重启后端或重新运行 Start ScreenTrans.bat。"
             )
             return
@@ -1015,7 +1052,7 @@ class ClientMainWindow(QMainWindow):
 
         helper_title = QLabel("推荐配置顺序")
         helper_title.setObjectName("CardTitle")
-        helper_text = QLabel("先选择目标语言，再确认热键；接着填写 API 配置，最后测试后端连接。")
+        helper_text = QLabel("先选择目标语言和翻译模式，再确认热键；接着填写 API 配置，最后测试后端连接。")
         helper_text.setObjectName("ActionHint")
         helper_text.setWordWrap(True)
         helper_layout = QVBoxLayout()

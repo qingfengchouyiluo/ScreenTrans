@@ -13,6 +13,7 @@ from server.app.schemas.translate import (
     TranslationBlock,
     TranslationDiagnostics,
 )
+from server.app.providers.ocr import OcrEngine, OcrTextBlock, WindowsOcrEngine
 from server.app.services.image_validation import UploadedImage
 
 
@@ -24,6 +25,13 @@ class OpenAICompatibleProviderConfig:
     base_url: str
     api_key: str
     model: str
+    text_model: str = ""
+    text_timeout_seconds: float = 30.0
+    text_retry_enabled: bool = False
+
+    @property
+    def effective_text_model(self) -> str:
+        return self.text_model.strip() or self.model
 
 
 @dataclass(frozen=True)
@@ -38,11 +46,34 @@ class OpenAICompatibleTranslationProvider:
         self,
         config: OpenAICompatibleProviderConfig,
         openai_client: Any | None = None,
+        ocr_engine: OcrEngine | None = None,
     ) -> None:
         self._config = config
         self._client = openai_client
+        self._ocr_engine = ocr_engine or WindowsOcrEngine()
 
     def translate_image(
+        self,
+        image: UploadedImage,
+        target_language: str,
+        source_language: str,
+        translation_mode: str = "vision",
+    ) -> TranslateImageResponse:
+        normalized_mode = _normalize_translation_mode(translation_mode)
+        if normalized_mode == "ocr_text":
+            return self._translate_image_with_ocr_text(
+                image=image,
+                target_language=target_language,
+                source_language=source_language,
+            )
+
+        return self._translate_image_with_vision(
+            image=image,
+            target_language=target_language,
+            source_language=source_language,
+        )
+
+    def _translate_image_with_vision(
         self,
         image: UploadedImage,
         target_language: str,
@@ -149,6 +180,7 @@ class OpenAICompatibleTranslationProvider:
             block_count=len(blocks),
             parser_fallback_used=parse_result.parser_fallback_used,
             parser_mode=parse_result.parser_mode,
+            translation_mode="vision",
             error_type=None,
             retry_count=retry_count,
             retry_succeeded=retry_succeeded,
@@ -206,6 +238,290 @@ class OpenAICompatibleTranslationProvider:
             ],
         )
 
+    def _translate_image_with_ocr_text(
+        self,
+        image: UploadedImage,
+        target_language: str,
+        source_language: str,
+    ) -> TranslateImageResponse:
+        ocr_started_at = time.perf_counter()
+        try:
+            ocr_blocks = self._ocr_engine.recognize(image)
+            ocr_ms = _elapsed_ms(ocr_started_at)
+        except Exception as exc:
+            ocr_ms = _elapsed_ms(ocr_started_at)
+            _log_translation_diagnostics(
+                config=self._config,
+                image=image,
+                block_count=0,
+                parser_mode="ocr_unavailable",
+                parser_fallback_used=False,
+                error_type="ocr_unavailable",
+                retry_count=0,
+                retry_succeeded=False,
+                zero_blocks=False,
+                translation_mode="ocr_text",
+                ocr_ms=ocr_ms,
+            )
+            raise RuntimeError(
+                _append_error_diagnostics(
+                    str(exc),
+                    config=self._config,
+                    image=image,
+                    error_type="ocr_unavailable",
+                    retry_count=0,
+                    final_failure=True,
+                    translation_mode="ocr_text",
+                )
+            ) from exc
+
+        if not ocr_blocks:
+            diagnostics = TranslationDiagnostics(
+                provider="openai_compatible",
+                model=self._config.model,
+                real_api=True,
+                image_width=image.width,
+                image_height=image.height,
+                block_count=0,
+                parser_fallback_used=False,
+                parser_mode="ocr_no_text",
+                translation_mode="ocr_text",
+                error_type=None,
+                retry_count=0,
+                retry_succeeded=False,
+                zero_blocks=True,
+                model_call_ms=0,
+                parse_ms=0,
+                retry_model_call_ms=None,
+                ocr_ms=ocr_ms,
+                text_translation_ms=0,
+            )
+            _log_translation_diagnostics(
+                config=self._config,
+                image=image,
+                block_count=0,
+                parser_mode="ocr_no_text",
+                parser_fallback_used=False,
+                error_type=None,
+                retry_count=0,
+                retry_succeeded=False,
+                zero_blocks=True,
+                translation_mode="ocr_text",
+                ocr_ms=ocr_ms,
+                text_translation_ms=0,
+            )
+            return TranslateImageResponse(
+                request_id=f"openai_compatible_{uuid4().hex}",
+                source_language=source_language,
+                target_language=target_language,
+                image_width=image.width,
+                image_height=image.height,
+                blocks=[],
+                diagnostics=diagnostics,
+            )
+
+        model_started_at = time.perf_counter()
+        try:
+            response = self._create_text_completion(
+                _build_text_translation_prompt(
+                    ocr_blocks=ocr_blocks,
+                    target_language=target_language,
+                    source_language=source_language,
+                )
+            )
+            model_call_ms = _elapsed_ms(model_started_at)
+        except Exception as exc:
+            model_call_ms = _elapsed_ms(model_started_at)
+            error_type = _classify_openai_request_error(exc)
+            formatted_error = _format_openai_request_error(exc)
+            _log_translation_diagnostics(
+                config=self._config,
+                image=image,
+                block_count=len(ocr_blocks),
+                parser_mode="ocr_text_request_error",
+                parser_fallback_used=False,
+                error_type=error_type,
+                retry_count=0,
+                retry_succeeded=False,
+                zero_blocks=False,
+                translation_mode="ocr_text",
+                model_call_ms=model_call_ms,
+                ocr_ms=ocr_ms,
+                text_translation_ms=model_call_ms,
+            )
+            raise RuntimeError(
+                _append_error_diagnostics(
+                    str(formatted_error),
+                    config=self._config,
+                    image=image,
+                    error_type=error_type,
+                    retry_count=0,
+                    final_failure=False,
+                    translation_mode="ocr_text",
+                )
+            ) from exc
+
+        retry_count = 0
+        retry_succeeded = False
+        retry_model_call_ms: int | None = None
+        parse_started_at = time.perf_counter()
+        try:
+            content = _extract_response_content(response)
+            parse_result = _parse_json_content(content)
+            translated_blocks = _build_blocks_from_ocr_translations(
+                ocr_blocks,
+                _parse_text_translations(parse_result.payload),
+            )
+            parse_ms = _elapsed_ms(parse_started_at)
+        except RuntimeError as first_exc:
+            parse_ms = _elapsed_ms(parse_started_at)
+            if not self._config.text_retry_enabled:
+                error_type = _classify_response_format_error(first_exc)
+                _log_translation_diagnostics(
+                    config=self._config,
+                    image=image,
+                    block_count=len(ocr_blocks),
+                    parser_mode="ocr_text_response_format_error",
+                    parser_fallback_used=False,
+                    error_type=error_type,
+                    retry_count=0,
+                    retry_succeeded=False,
+                    zero_blocks=False,
+                    translation_mode="ocr_text",
+                    model_call_ms=model_call_ms,
+                    parse_ms=parse_ms,
+                    retry_model_call_ms=None,
+                    ocr_ms=ocr_ms,
+                    text_translation_ms=model_call_ms,
+                )
+                raise RuntimeError(
+                    _append_error_diagnostics(
+                        str(first_exc),
+                        config=self._config,
+                        image=image,
+                        error_type=error_type,
+                        retry_count=0,
+                        final_failure=True,
+                        translation_mode="ocr_text",
+                    )
+                ) from first_exc
+
+            retry_count = 1
+            retry_response, retry_model_call_ms = (
+                self._retry_text_response_format_error(
+                    image=image,
+                    ocr_blocks=ocr_blocks,
+                    target_language=target_language,
+                    source_language=source_language,
+                    first_error=first_exc,
+                )
+            )
+            retry_parse_started_at = time.perf_counter()
+            try:
+                content = _extract_response_content(retry_response)
+                parse_result = _parse_json_content(content)
+                translated_blocks = _build_blocks_from_ocr_translations(
+                    ocr_blocks,
+                    _parse_text_translations(parse_result.payload),
+                )
+                parse_ms += _elapsed_ms(retry_parse_started_at)
+                retry_succeeded = True
+            except RuntimeError as second_exc:
+                parse_ms += _elapsed_ms(retry_parse_started_at)
+                error_type = _classify_response_format_error(second_exc)
+                text_translation_ms = model_call_ms + (retry_model_call_ms or 0)
+                _log_translation_diagnostics(
+                    config=self._config,
+                    image=image,
+                    block_count=len(ocr_blocks),
+                    parser_mode="ocr_text_response_format_error",
+                    parser_fallback_used=False,
+                    error_type=error_type,
+                    retry_count=retry_count,
+                    retry_succeeded=False,
+                    zero_blocks=False,
+                    translation_mode="ocr_text",
+                    model_call_ms=model_call_ms,
+                    parse_ms=parse_ms,
+                    retry_model_call_ms=retry_model_call_ms,
+                    ocr_ms=ocr_ms,
+                    text_translation_ms=text_translation_ms,
+                )
+                raise RuntimeError(
+                    _append_error_diagnostics(
+                        str(second_exc),
+                        config=self._config,
+                        image=image,
+                        error_type=error_type,
+                        retry_count=retry_count,
+                        final_failure=True,
+                        translation_mode="ocr_text",
+                    )
+                ) from second_exc
+
+        text_translation_ms = model_call_ms + (retry_model_call_ms or 0)
+        diagnostics = TranslationDiagnostics(
+            provider="openai_compatible",
+            model=self._config.effective_text_model,
+            real_api=True,
+            image_width=image.width,
+            image_height=image.height,
+            block_count=len(translated_blocks),
+            parser_fallback_used=parse_result.parser_fallback_used,
+            parser_mode=f"ocr_text_{parse_result.parser_mode}",
+            translation_mode="ocr_text",
+            error_type=None,
+            retry_count=retry_count,
+            retry_succeeded=retry_succeeded,
+            zero_blocks=len(translated_blocks) == 0,
+            model_call_ms=model_call_ms,
+            parse_ms=parse_ms,
+            retry_model_call_ms=retry_model_call_ms,
+            ocr_ms=ocr_ms,
+            text_translation_ms=text_translation_ms,
+        )
+        _log_translation_diagnostics(
+            config=self._config,
+            image=image,
+            block_count=len(translated_blocks),
+            parser_mode=diagnostics.parser_mode,
+            parser_fallback_used=parse_result.parser_fallback_used,
+            error_type=None,
+            retry_count=retry_count,
+            retry_succeeded=retry_succeeded,
+            zero_blocks=len(translated_blocks) == 0,
+            translation_mode="ocr_text",
+            model_call_ms=model_call_ms,
+            parse_ms=parse_ms,
+            retry_model_call_ms=retry_model_call_ms,
+            ocr_ms=ocr_ms,
+            text_translation_ms=text_translation_ms,
+        )
+
+        return TranslateImageResponse(
+            request_id=f"openai_compatible_{uuid4().hex}",
+            source_language=source_language,
+            target_language=target_language,
+            image_width=image.width,
+            image_height=image.height,
+            blocks=translated_blocks,
+            diagnostics=diagnostics,
+        )
+
+    def _create_text_completion(self, prompt: str) -> Any:
+        return self._get_client().chat.completions.create(
+            model=self._config.effective_text_model,
+            temperature=0,
+            response_format={"type": "json_object"},
+            timeout=self._config.text_timeout_seconds,
+            messages=[
+                {
+                    "role": "user",
+                    "content": prompt,
+                }
+            ],
+        )
+
     def _retry_response_format_error(
         self,
         image: UploadedImage,
@@ -250,6 +566,55 @@ class OpenAICompatibleTranslationProvider:
                     error_type=error_type,
                     retry_count=1,
                     final_failure=True,
+                )
+            ) from exc
+
+    def _retry_text_response_format_error(
+        self,
+        image: UploadedImage,
+        ocr_blocks: list[OcrTextBlock],
+        target_language: str,
+        source_language: str,
+        first_error: RuntimeError,
+    ) -> tuple[Any, int]:
+        retry_started_at = time.perf_counter()
+        try:
+            response = self._create_text_completion(
+                _build_text_translation_retry_prompt(
+                    ocr_blocks=ocr_blocks,
+                    target_language=target_language,
+                    source_language=source_language,
+                    first_error=first_error,
+                )
+            )
+            return response, _elapsed_ms(retry_started_at)
+        except Exception as exc:
+            retry_model_call_ms = _elapsed_ms(retry_started_at)
+            error_type = _classify_openai_request_error(exc)
+            formatted_error = _format_openai_request_error(exc)
+            _log_translation_diagnostics(
+                config=self._config,
+                image=image,
+                block_count=len(ocr_blocks),
+                parser_mode="ocr_text_retry_request_error",
+                parser_fallback_used=False,
+                error_type=error_type,
+                retry_count=1,
+                retry_succeeded=False,
+                zero_blocks=False,
+                translation_mode="ocr_text",
+                retry_model_call_ms=retry_model_call_ms,
+                text_translation_ms=retry_model_call_ms,
+            )
+            raise RuntimeError(
+                _append_error_diagnostics(
+                    str(formatted_error),
+                    config=self._config,
+                    image=image,
+                    error_type=error_type,
+                    retry_count=1,
+                    final_failure=True,
+                    translation_mode="ocr_text",
                 )
             ) from exc
 
@@ -322,6 +687,49 @@ def _build_retry_prompt(
         f"target language: {target_language}. "
         f"source language: {source_language}. "
         f"image_width={image_width}. image_height={image_height}."
+    )
+
+
+def _build_text_translation_prompt(
+    ocr_blocks: list[OcrTextBlock],
+    target_language: str,
+    source_language: str,
+) -> str:
+    return (
+        "ScreenTrans OCR fast mode. Translate each source_text. "
+        "Return strict JSON only, no Markdown. "
+        'Schema: {"translations":[{"id":"...","translated_text":"..."}]}. '
+        f"Target={target_language}. Source={source_language}. Input="
+        f"{_serialize_ocr_blocks_for_prompt(ocr_blocks)}"
+    )
+
+
+def _build_text_translation_retry_prompt(
+    ocr_blocks: list[OcrTextBlock],
+    target_language: str,
+    source_language: str,
+    first_error: RuntimeError,
+) -> str:
+    return (
+        "Fix invalid JSON for ScreenTrans OCR fast mode. "
+        f"Previous parse error: {_format_retry_error(first_error)} "
+        'Return only {"translations":[{"id":"...","translated_text":"..."}]}. '
+        f"Target={target_language}. Source={source_language}. Input="
+        f"{_serialize_ocr_blocks_for_prompt(ocr_blocks)}"
+    )
+
+
+def _serialize_ocr_blocks_for_prompt(ocr_blocks: list[OcrTextBlock]) -> str:
+    return json.dumps(
+        [
+            {
+                "id": block.id,
+                "source_text": block.text,
+            }
+            for block in ocr_blocks
+        ],
+        ensure_ascii=False,
+        separators=(",", ":"),
     )
 
 
@@ -494,6 +902,64 @@ def _parse_blocks(payload: dict[str, Any]) -> list[TranslationBlock]:
     return blocks
 
 
+def _parse_text_translations(payload: dict[str, Any]) -> dict[str, str]:
+    raw_translations = payload.get("translations")
+    if raw_translations is None:
+        raw_translations = payload.get("blocks")
+    if not isinstance(raw_translations, list):
+        raise RuntimeError(
+            "模型返回内容格式错误：字段 translations 必须是列表。"
+            "请检查当前模型是否支持严格 JSON 输出。"
+        )
+
+    translations: dict[str, str] = {}
+    for index, raw_item in enumerate(raw_translations):
+        if not isinstance(raw_item, dict):
+            raise _format_response_field_error(
+                f"translations[{index}]",
+                "必须是对象。",
+            )
+
+        raw_id = raw_item.get("id")
+        if not isinstance(raw_id, str) or not raw_id.strip():
+            raise _format_response_field_error(
+                f"translations[{index}].id",
+                "必须是非空字符串。",
+            )
+
+        translations[raw_id.strip()] = _parse_required_text_field(
+            raw_item,
+            "translated_text",
+            f"translations[{index}].translated_text",
+        )
+
+    return translations
+
+
+def _build_blocks_from_ocr_translations(
+    ocr_blocks: list[OcrTextBlock],
+    translations: dict[str, str],
+) -> list[TranslationBlock]:
+    blocks: list[TranslationBlock] = []
+    for index, ocr_block in enumerate(ocr_blocks):
+        if ocr_block.id not in translations:
+            raise _format_response_field_error(
+                f"translations.{ocr_block.id}",
+                "缺少对应译文。",
+            )
+
+        blocks.append(
+            TranslationBlock(
+                id=ocr_block.id or f"ocr-block-{index + 1}",
+                bbox=ocr_block.bbox,
+                source_text=ocr_block.text,
+                translated_text=translations[ocr_block.id],
+                confidence=ocr_block.confidence,
+            )
+        )
+    return blocks
+
+
 def _parse_bbox(value: Any) -> list[int] | None:
     if not isinstance(value, list) or len(value) != 4:
         return None
@@ -554,17 +1020,22 @@ def _log_translation_diagnostics(
     retry_count: int,
     retry_succeeded: bool,
     zero_blocks: bool,
+    translation_mode: str = "vision",
     model_call_ms: int | None = None,
     parse_ms: int | None = None,
     retry_model_call_ms: int | None = None,
+    ocr_ms: int | None = None,
+    text_translation_ms: int | None = None,
 ) -> None:
     logger.info(
         "OpenAI-compatible translation diagnostics: provider=%s model=%s "
-        "image=%sx%s block_count=%s parser_mode=%s parser_fallback=%s "
+        "mode=%s image=%sx%s block_count=%s parser_mode=%s parser_fallback=%s "
         "retry_count=%s retry_succeeded=%s zero_blocks=%s "
-        "model_call_ms=%s parse_ms=%s retry_model_call_ms=%s error_type=%s",
+        "ocr_ms=%s model_call_ms=%s text_translation_ms=%s parse_ms=%s "
+        "retry_model_call_ms=%s error_type=%s",
         "openai_compatible",
-        config.model,
+        _diagnostic_model_name(config, translation_mode),
+        translation_mode,
         image.width,
         image.height,
         block_count,
@@ -573,7 +1044,9 @@ def _log_translation_diagnostics(
         retry_count,
         retry_succeeded,
         zero_blocks,
+        ocr_ms,
         model_call_ms,
+        text_translation_ms,
         parse_ms,
         retry_model_call_ms,
         error_type or "none",
@@ -587,6 +1060,7 @@ def _append_error_diagnostics(
     error_type: str,
     retry_count: int,
     final_failure: bool,
+    translation_mode: str = "vision",
 ) -> str:
     retry_suffix = ""
     if retry_count > 0:
@@ -595,7 +1069,8 @@ def _append_error_diagnostics(
     return (
         f"{message}"
         "诊断：provider=openai_compatible，"
-        f"model={config.model}，真实 API=是，"
+        f"模式={translation_mode}，"
+        f"model={_diagnostic_model_name(config, translation_mode)}，真实 API=是，"
         f"图片={image.width} x {image.height}，"
         f"错误类型：{error_type}。"
         f"{retry_suffix}"
@@ -604,6 +1079,22 @@ def _append_error_diagnostics(
 
 def _elapsed_ms(started_at: float) -> int:
     return max(0, round((time.perf_counter() - started_at) * 1000))
+
+
+def _diagnostic_model_name(
+    config: OpenAICompatibleProviderConfig,
+    translation_mode: str,
+) -> str:
+    if translation_mode == "ocr_text":
+        return config.effective_text_model
+    return config.model
+
+
+def _normalize_translation_mode(translation_mode: str) -> str:
+    normalized = translation_mode.strip().lower()
+    if normalized == "ocr_text":
+        return "ocr_text"
+    return "vision"
 
 
 def _classify_response_format_error(exc: RuntimeError) -> str:

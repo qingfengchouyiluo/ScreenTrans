@@ -54,4 +54,7 @@ def _build_openai_compatible_config(
         base_url=config.openai_compatible_base_url or "",
         api_key=config.openai_compatible_api_key or "",
         model=config.openai_compatible_model or "",
+        text_model=config.openai_compatible_text_model or "",
+        text_timeout_seconds=config.openai_compatible_text_timeout_seconds,
+        text_retry_enabled=config.openai_compatible_text_retry_enabled,
     )

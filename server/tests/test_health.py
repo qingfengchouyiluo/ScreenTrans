@@ -17,6 +17,8 @@ def test_health_endpoint_returns_backend_status():
     assert response.json()["provider_configured"] is True
     assert response.json()["openai_compatible_base_url"] == ""
     assert response.json()["openai_compatible_model"] == ""
+    assert response.json()["openai_compatible_text_model"] == ""
+    assert response.json()["openai_compatible_effective_text_model"] == ""
 
 
 def test_health_endpoint_returns_openai_compatible_metadata_without_api_key():
@@ -33,6 +35,7 @@ def test_health_endpoint_returns_openai_compatible_metadata_without_api_key():
                 openai_compatible_base_url="http://127.0.0.1:8317/v1",
                 openai_compatible_api_key="local-file-key",
                 openai_compatible_model="local-file-model",
+                openai_compatible_text_model="local-text-model",
             )
         )
     )
@@ -46,4 +49,6 @@ def test_health_endpoint_returns_openai_compatible_metadata_without_api_key():
     assert payload["provider_configured"] is True
     assert payload["openai_compatible_base_url"] == "http://127.0.0.1:8317/v1"
     assert payload["openai_compatible_model"] == "local-file-model"
+    assert payload["openai_compatible_text_model"] == "local-text-model"
+    assert payload["openai_compatible_effective_text_model"] == "local-text-model"
     assert "api_key" not in payload

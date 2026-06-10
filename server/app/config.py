@@ -20,6 +20,9 @@ class ServerConfig:
     openai_compatible_base_url: str | None = None
     openai_compatible_api_key: str | None = None
     openai_compatible_model: str | None = None
+    openai_compatible_text_model: str | None = None
+    openai_compatible_text_timeout_seconds: float = 30.0
+    openai_compatible_text_retry_enabled: bool = False
 
 
 def load_config(local_config_path: Path | None = None) -> ServerConfig:
@@ -52,6 +55,20 @@ def load_config(local_config_path: Path | None = None) -> ServerConfig:
             "OPENAI_MODEL",
             fallback=local_config.model,
         ),
+        openai_compatible_text_model=_get_optional_env(
+            "OPENAI_COMPATIBLE_TEXT_MODEL",
+            "CPAMC_TEXT_MODEL",
+            "OPENAI_TEXT_MODEL",
+            fallback=local_config.text_model,
+        ),
+        openai_compatible_text_timeout_seconds=_get_float_env(
+            "OPENAI_COMPATIBLE_TEXT_TIMEOUT_SECONDS",
+            fallback=30.0,
+        ),
+        openai_compatible_text_retry_enabled=_get_bool_env(
+            "OPENAI_COMPATIBLE_TEXT_RETRY",
+            fallback=False,
+        ),
     )
 
 
@@ -78,3 +95,21 @@ def _get_optional_env(*names: str, fallback: str = "") -> str | None:
 
     stripped = value.strip()
     return stripped or None
+
+
+def _get_float_env(name: str, fallback: float) -> float:
+    value = os.getenv(name)
+    if value is None or not value.strip():
+        return fallback
+    try:
+        parsed = float(value.strip())
+    except ValueError:
+        return fallback
+    return max(1.0, parsed)
+
+
+def _get_bool_env(name: str, fallback: bool) -> bool:
+    value = os.getenv(name)
+    if value is None or not value.strip():
+        return fallback
+    return value.strip().lower() in {"1", "true", "yes", "on"}

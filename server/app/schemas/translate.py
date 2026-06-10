@@ -20,6 +20,7 @@ class TranslationDiagnostics(BaseModel):
     block_count: int
     parser_fallback_used: bool
     parser_mode: str
+    translation_mode: str = "vision"
     error_type: str | None = None
     retry_count: int = 0
     retry_succeeded: bool = False
@@ -39,6 +40,8 @@ class TranslationDiagnostics(BaseModel):
     model_call_ms: int | None = None
     parse_ms: int | None = None
     retry_model_call_ms: int | None = None
+    ocr_ms: int | None = None
+    text_translation_ms: int | None = None
 
 
 class TranslateImageResponse(BaseModel):

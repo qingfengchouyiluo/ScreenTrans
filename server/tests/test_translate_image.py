@@ -56,6 +56,7 @@ def test_translate_image_returns_mock_blocks_with_image_dimensions():
     assert diagnostics["block_count"] == 1
     assert diagnostics["parser_fallback_used"] is False
     assert diagnostics["parser_mode"] == "mock"
+    assert diagnostics["translation_mode"] == "vision"
     assert diagnostics["error_type"] is None
     assert diagnostics["retry_count"] == 0
     assert diagnostics["retry_succeeded"] is False
@@ -109,16 +110,23 @@ def test_translate_image_requires_target_language():
 
 class RecordingTranslationService:
     def __init__(self) -> None:
-        self.calls: list[tuple[int, int, str, str]] = []
+        self.calls: list[tuple[int, int, str, str, str]] = []
 
     def translate_image(
         self,
         image,
         target_language: str,
         source_language: str = "auto",
+        translation_mode: str = "vision",
     ) -> TranslateImageResponse:
         self.calls.append(
-            (image.width, image.height, target_language, source_language)
+            (
+                image.width,
+                image.height,
+                target_language,
+                source_language,
+                translation_mode,
+            )
         )
         return TranslateImageResponse(
             request_id="custom_123",
@@ -136,6 +144,7 @@ class FailingTranslationService:
         image,
         target_language: str,
         source_language: str = "auto",
+        translation_mode: str = "vision",
     ) -> TranslateImageResponse:
         raise RuntimeError("模型返回内容格式错误：不是有效 JSON。")
 
@@ -152,12 +161,13 @@ def test_translate_image_uses_app_translation_service():
         data={
             "target_language": "ja",
             "source_language": "en",
+            "translation_mode": "ocr_text",
         },
     )
 
     assert response.status_code == 200
     assert response.json()["request_id"] == "custom_123"
-    assert service.calls == [(120, 80, "ja", "en")]
+    assert service.calls == [(120, 80, "ja", "en", "ocr_text")]
 
 
 def test_translate_image_returns_clear_provider_error_detail():

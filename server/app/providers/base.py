@@ -12,4 +12,5 @@ class ImageTranslationProvider(Protocol):
         image: UploadedImage,
         target_language: str,
         source_language: str,
+        translation_mode: str = "vision",
     ) -> TranslateImageResponse: ...

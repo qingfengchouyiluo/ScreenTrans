@@ -5,7 +5,11 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from client.app.settings.defaults import DEFAULT_BACKEND_URL, DEFAULT_TARGET_LANGUAGE
+from client.app.settings.defaults import (
+    DEFAULT_BACKEND_URL,
+    DEFAULT_TARGET_LANGUAGE,
+    DEFAULT_TRANSLATION_MODE,
+)
 from client.app.settings.store import default_settings_path, load_user_settings
 from client.app.settings.store import save_user_settings
 from client.app.hotkeys import HotkeyMap, normalize_function_hotkey
@@ -28,6 +32,11 @@ TARGET_LANGUAGE_OPTIONS: dict[str, str] = {
     "ko": "한국어",
 }
 
+TRANSLATION_MODE_OPTIONS: dict[str, str] = {
+    "vision": "视觉模型模式",
+    "ocr_text": "OCR 快速模式",
+}
+
 
 @dataclass(frozen=True)
 class ClientConfig:
@@ -42,6 +51,7 @@ class ClientConfig:
     hotkeys: HotkeyMap = field(default_factory=HotkeyMap)
     translation_history_path: Path = field(default_factory=Path)
     translation_history: list[TranslationHistoryEntry] = field(default_factory=list)
+    translation_mode: str = DEFAULT_TRANSLATION_MODE
 
 
 def load_config(settings_path: Path | None = None) -> ClientConfig:
@@ -55,6 +65,12 @@ def load_config(settings_path: Path | None = None) -> ClientConfig:
             stored.get("target_language", DEFAULT_TARGET_LANGUAGE),
         )
     )
+    translation_mode = normalize_translation_mode(
+        os.getenv(
+            "SCREENSHOT_TRANSLATOR_TRANSLATION_MODE",
+            stored.get("translation_mode", DEFAULT_TRANSLATION_MODE),
+        )
+    )
 
     return ClientConfig(
         app_name="ScreenTrans",
@@ -64,6 +80,7 @@ def load_config(settings_path: Path | None = None) -> ClientConfig:
             stored.get("backend_url", DEFAULT_BACKEND_URL),
         ),
         target_language=target_language,
+        translation_mode=translation_mode,
         settings_path=resolved_settings_path,
         local_server_config_path=local_config_path,
         local_server_config=load_local_server_config(local_config_path),
@@ -88,6 +105,23 @@ def normalize_target_language(language: object) -> str:
 def save_target_language(settings_path: Path, target_language: str) -> None:
     settings = load_user_settings(settings_path)
     settings["target_language"] = normalize_target_language(target_language)
+    save_user_settings(settings_path, settings)
+
+
+def normalize_translation_mode(mode: object) -> str:
+    if not isinstance(mode, str):
+        return DEFAULT_TRANSLATION_MODE
+
+    normalized = mode.strip()
+    if normalized in TRANSLATION_MODE_OPTIONS:
+        return normalized
+
+    return DEFAULT_TRANSLATION_MODE
+
+
+def save_translation_mode(settings_path: Path, translation_mode: str) -> None:
+    settings = load_user_settings(settings_path)
+    settings["translation_mode"] = normalize_translation_mode(translation_mode)
     save_user_settings(settings_path, settings)
 
 

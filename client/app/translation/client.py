@@ -35,6 +35,7 @@ class TranslationDiagnostics:
     block_count: int
     parser_fallback_used: bool
     parser_mode: str
+    translation_mode: str = "vision"
     error_type: str | None = None
     retry_count: int = 0
     retry_succeeded: bool = False
@@ -54,6 +55,8 @@ class TranslationDiagnostics:
     model_call_ms: int | None = None
     parse_ms: int | None = None
     retry_model_call_ms: int | None = None
+    ocr_ms: int | None = None
+    text_translation_ms: int | None = None
 
 
 @dataclass(frozen=True)
@@ -77,6 +80,8 @@ class BackendHealth:
     provider_configured: bool = False
     openai_compatible_base_url: str = ""
     openai_compatible_model: str = ""
+    openai_compatible_text_model: str = ""
+    openai_compatible_effective_text_model: str = ""
 
 
 class ScreenshotTranslationClient(Protocol):
@@ -85,6 +90,7 @@ class ScreenshotTranslationClient(Protocol):
         screenshot: CapturedScreenshot,
         target_language: str,
         client_version: str,
+        translation_mode: str = "vision",
     ) -> TranslationResult: ...
 
     def get_backend_health(self) -> BackendHealth: ...
@@ -106,6 +112,7 @@ class TranslationApiClient:
         screenshot: CapturedScreenshot,
         target_language: str,
         client_version: str,
+        translation_mode: str = "vision",
     ) -> TranslationResult:
         total_started_at = time.perf_counter()
         upload_image = prepare_translation_upload(screenshot)
@@ -125,6 +132,7 @@ class TranslationApiClient:
                     "source_language": "auto",
                     "render_mode": "overlay",
                     "client_version": client_version,
+                    "translation_mode": translation_mode,
                 },
             )
             http_ms = _elapsed_ms(http_started_at)
@@ -229,6 +237,7 @@ def _parse_translation_diagnostics(value: Any) -> TranslationDiagnostics | None:
         block_count=int(value["block_count"]),
         parser_fallback_used=bool(value["parser_fallback_used"]),
         parser_mode=str(value["parser_mode"]),
+        translation_mode=str(value.get("translation_mode", "vision")),
         error_type=(
             None
             if value.get("error_type") is None
@@ -256,6 +265,8 @@ def _parse_translation_diagnostics(value: Any) -> TranslationDiagnostics | None:
         model_call_ms=_optional_int(value.get("model_call_ms")),
         parse_ms=_optional_int(value.get("parse_ms")),
         retry_model_call_ms=_optional_int(value.get("retry_model_call_ms")),
+        ocr_ms=_optional_int(value.get("ocr_ms")),
+        text_translation_ms=_optional_int(value.get("text_translation_ms")),
     )
 
 
@@ -271,6 +282,12 @@ def _parse_backend_health(payload: dict) -> BackendHealth:
             payload.get("openai_compatible_base_url") or ""
         ),
         openai_compatible_model=str(payload.get("openai_compatible_model") or ""),
+        openai_compatible_text_model=str(
+            payload.get("openai_compatible_text_model") or ""
+        ),
+        openai_compatible_effective_text_model=str(
+            payload.get("openai_compatible_effective_text_model") or ""
+        ),
     )
 
 

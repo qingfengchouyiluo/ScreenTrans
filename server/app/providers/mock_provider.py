@@ -16,6 +16,7 @@ class MockTranslationProvider:
         image: UploadedImage,
         target_language: str,
         source_language: str,
+        translation_mode: str = "vision",
     ) -> TranslateImageResponse:
         block_width = max(1, int(image.width * 0.8))
         block_height = max(1, int(image.height * 0.3))
@@ -46,6 +47,7 @@ class MockTranslationProvider:
                 block_count=1,
                 parser_fallback_used=False,
                 parser_mode="mock",
+                translation_mode=translation_mode,
                 error_type=None,
                 retry_count=0,
                 retry_succeeded=False,

@@ -96,6 +96,69 @@ def test_translation_api_client_uploads_screenshot_and_parses_blocks():
     assert result.diagnostics.retry_count == 1
     assert result.diagnostics.retry_succeeded is True
     assert result.diagnostics.zero_blocks is False
+    assert result.diagnostics.translation_mode == "vision"
+
+
+def test_translation_api_client_sends_translation_mode_and_parses_ocr_diagnostics():
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        content = request.content
+        assert b"translation_mode" in content
+        assert b"ocr_text" in content
+        return httpx.Response(
+            200,
+            json={
+                "request_id": "openai_compatible_ocr_123",
+                "source_language": "auto",
+                "target_language": "zh-CN",
+                "image_width": 120,
+                "image_height": 80,
+                "blocks": [],
+                "diagnostics": {
+                    "provider": "openai_compatible",
+                    "model": "local-text-model",
+                    "real_api": True,
+                    "image_width": 120,
+                    "image_height": 80,
+                    "block_count": 0,
+                    "parser_fallback_used": False,
+                    "parser_mode": "ocr_no_text",
+                    "translation_mode": "ocr_text",
+                    "zero_blocks": True,
+                    "ocr_ms": 42,
+                    "text_translation_ms": 0,
+                    "model_call_ms": 0,
+                    "parse_ms": 0,
+                },
+            },
+        )
+
+    api_client = TranslationApiClient(
+        backend_url="http://127.0.0.1:8000",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=0, y=0, width=120, height=80),
+        width=120,
+        height=80,
+        png_bytes=b"fake-png",
+    )
+
+    result = api_client.translate_image(
+        screenshot=screenshot,
+        target_language="zh-CN",
+        client_version="0.1.0",
+        translation_mode="ocr_text",
+    )
+
+    assert requests[0].url == "http://127.0.0.1:8000/v1/translate-image"
+    assert result.request_id == "openai_compatible_ocr_123"
+    assert result.diagnostics is not None
+    assert result.diagnostics.translation_mode == "ocr_text"
+    assert result.diagnostics.ocr_ms == 42
+    assert result.diagnostics.text_translation_ms == 0
 
 
 def test_translation_api_client_optimizes_large_upload_and_scales_bboxes():
@@ -387,6 +450,8 @@ def test_translation_api_client_reads_backend_health_provider():
                 "provider_configured": True,
                 "openai_compatible_base_url": "http://127.0.0.1:8317/v1",
                 "openai_compatible_model": "local-file-model",
+                "openai_compatible_text_model": "local-text-model",
+                "openai_compatible_effective_text_model": "local-text-model",
             },
         )
 
@@ -404,6 +469,8 @@ def test_translation_api_client_reads_backend_health_provider():
     assert health.provider_configured is True
     assert health.openai_compatible_base_url == "http://127.0.0.1:8317/v1"
     assert health.openai_compatible_model == "local-file-model"
+    assert health.openai_compatible_text_model == "local-text-model"
+    assert health.openai_compatible_effective_text_model == "local-text-model"
 
 
 def test_translation_api_client_raises_clear_error_for_health_connection_failure():

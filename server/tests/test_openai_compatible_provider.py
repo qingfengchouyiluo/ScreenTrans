@@ -6,6 +6,7 @@ from server.app.providers.openai_compatible_provider import (
     OpenAICompatibleProviderConfig,
     OpenAICompatibleTranslationProvider,
 )
+from server.app.providers.ocr import OcrTextBlock
 from server.app.services.image_validation import UploadedImage
 
 
@@ -66,6 +67,16 @@ class RaisingOpenAIClient:
         self.chat = RaisingChat(exc)
 
 
+class FakeOcrEngine:
+    def __init__(self, blocks: list[OcrTextBlock]) -> None:
+        self.blocks = blocks
+        self.calls: list[UploadedImage] = []
+
+    def recognize(self, image: UploadedImage) -> list[OcrTextBlock]:
+        self.calls.append(image)
+        return self.blocks
+
+
 def make_uploaded_image() -> UploadedImage:
     return UploadedImage(
         filename="screen.png",
@@ -90,6 +101,25 @@ def make_provider(response_content: str | list[str]) -> tuple[
         openai_client=client,
     )
     return provider, client
+
+
+def make_provider_with_ocr(
+    response_content: str | list[str],
+    ocr_blocks: list[OcrTextBlock],
+) -> tuple[OpenAICompatibleTranslationProvider, FakeOpenAIClient, FakeOcrEngine]:
+    client = FakeOpenAIClient(response_content)
+    ocr_engine = FakeOcrEngine(ocr_blocks)
+    provider = OpenAICompatibleTranslationProvider(
+        config=OpenAICompatibleProviderConfig(
+            base_url="http://127.0.0.1:8317/v1",
+            api_key="local-reverse-key",
+            model="local-vision-model",
+            text_model="local-text-model",
+        ),
+        openai_client=client,
+        ocr_engine=ocr_engine,
+    )
+    return provider, client, ocr_engine
 
 
 def test_openai_compatible_provider_sends_image_and_parses_json_blocks():
@@ -170,6 +200,116 @@ def test_openai_compatible_provider_sends_image_and_parses_json_blocks():
     assert isinstance(result.diagnostics.model_call_ms, int)
     assert isinstance(result.diagnostics.parse_ms, int)
     assert result.diagnostics.retry_model_call_ms is None
+
+
+def test_openai_compatible_provider_ocr_fast_mode_translates_text_only():
+    provider, client, ocr_engine = make_provider_with_ocr(
+        json.dumps(
+            {
+                "translations": [
+                    {"id": "ocr-1", "translated_text": "你好"},
+                    {"id": "ocr-2", "translated_text": "世界"},
+                ]
+            }
+        ),
+        [
+            OcrTextBlock(id="ocr-1", bbox=[10, 20, 40, 12], text="Hello", confidence=0.88),
+            OcrTextBlock(id="ocr-2", bbox=[5, 50, 55, 16], text="World", confidence=0.77),
+        ],
+    )
+
+    result = provider.translate_image(
+        image=make_uploaded_image(),
+        target_language="zh-CN",
+        source_language="auto",
+        translation_mode="ocr_text",
+    )
+
+    assert len(ocr_engine.calls) == 1
+    assert len(client.chat.completions.calls) == 1
+    call = client.chat.completions.calls[0]
+    assert call["model"] == "local-text-model"
+    assert call["timeout"] == 30.0
+    assert call["response_format"] == {"type": "json_object"}
+    assert call["messages"][0]["role"] == "user"
+    content = call["messages"][0]["content"]
+    assert isinstance(content, str)
+    assert "ScreenTrans OCR fast mode" in content
+    assert "image_url" not in content
+    assert "Hello" in content
+    assert "World" in content
+
+    assert [block.bbox for block in result.blocks] == [
+        [10, 20, 40, 12],
+        [5, 50, 55, 16],
+    ]
+    assert [block.source_text for block in result.blocks] == ["Hello", "World"]
+    assert [block.translated_text for block in result.blocks] == ["你好", "世界"]
+    assert result.blocks[0].confidence == 0.88
+    assert result.blocks[1].confidence == 0.77
+    assert result.diagnostics is not None
+    assert result.diagnostics.translation_mode == "ocr_text"
+    assert result.diagnostics.model == "local-text-model"
+    assert result.diagnostics.parser_mode == "ocr_text_strict_json"
+    assert result.diagnostics.ocr_ms is not None
+    assert result.diagnostics.model_call_ms is not None
+    assert result.diagnostics.text_translation_ms is not None
+    assert result.diagnostics.block_count == 2
+
+
+def test_openai_compatible_provider_ocr_fast_mode_returns_zero_blocks_without_model_call():
+    provider, client, _ocr_engine = make_provider_with_ocr(
+        json.dumps({"translations": []}),
+        [],
+    )
+
+    result = provider.translate_image(
+        image=make_uploaded_image(),
+        target_language="zh-CN",
+        source_language="auto",
+        translation_mode="ocr_text",
+    )
+
+    assert client.chat.completions.calls == []
+    assert result.blocks == []
+    assert result.diagnostics is not None
+    assert result.diagnostics.translation_mode == "ocr_text"
+    assert result.diagnostics.parser_mode == "ocr_no_text"
+    assert result.diagnostics.zero_blocks is True
+    assert result.diagnostics.ocr_ms is not None
+    assert result.diagnostics.text_translation_ms == 0
+
+
+def test_openai_compatible_provider_ocr_fast_mode_does_not_retry_by_default():
+    provider, client, _ocr_engine = make_provider_with_ocr(
+        "not json",
+        [
+            OcrTextBlock(
+                id="ocr-1",
+                bbox=[10, 20, 40, 12],
+                text="Hello",
+                confidence=0.88,
+            )
+        ],
+    )
+
+    try:
+        provider.translate_image(
+            image=make_uploaded_image(),
+            target_language="zh-CN",
+            source_language="auto",
+            translation_mode="ocr_text",
+        )
+    except RuntimeError as exc:
+        message = str(exc)
+        assert "模型返回内容格式错误" in message
+        assert "模式=ocr_text" in message
+        assert "model=local-text-model" in message
+        assert "已重试" not in message
+    else:
+        raise AssertionError("Expected OCR text format error")
+
+    assert len(client.chat.completions.calls) == 1
 
 
 def test_openai_compatible_provider_retries_format_error_once_and_records_success():

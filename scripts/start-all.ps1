@@ -201,11 +201,20 @@ function Test-BackendMatchesLocalConfig {
             "CPAMC_MODEL",
             "OPENAI_MODEL"
         )
+        $ExpectedTextModel = Get-OptionalEnvironmentValue -Names @(
+            "OPENAI_COMPATIBLE_TEXT_MODEL",
+            "CPAMC_TEXT_MODEL",
+            "OPENAI_TEXT_MODEL"
+        )
         if (([string]$Health.openai_compatible_base_url).Trim() -ne $ExpectedBaseUrl) {
             return $false
         }
 
         if (([string]$Health.openai_compatible_model).Trim() -ne $ExpectedModel) {
+            return $false
+        }
+
+        if (([string]$Health.openai_compatible_text_model).Trim() -ne $ExpectedTextModel) {
             return $false
         }
     }

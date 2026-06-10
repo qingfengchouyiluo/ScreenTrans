@@ -130,14 +130,17 @@ class FakeTranslationRenderer:
 class FakeTranslationClient:
     def __init__(self) -> None:
         self.calls: list[tuple[CapturedScreenshot, str, str]] = []
+        self.translation_modes: list[str] = []
 
     def translate_image(
         self,
         screenshot: CapturedScreenshot,
         target_language: str,
         client_version: str,
+        translation_mode: str = "vision",
     ) -> TranslationResult:
         self.calls.append((screenshot, target_language, client_version))
+        self.translation_modes.append(translation_mode)
         return TranslationResult(
             request_id="mock_123",
             source_language="auto",
@@ -171,8 +174,10 @@ class DiagnosticTranslationClient(FakeTranslationClient):
         screenshot: CapturedScreenshot,
         target_language: str,
         client_version: str,
+        translation_mode: str = "vision",
     ) -> TranslationResult:
         self.calls.append((screenshot, target_language, client_version))
+        self.translation_modes.append(translation_mode)
         return TranslationResult(
             request_id="openai_compatible_123",
             source_language="auto",
@@ -237,6 +242,7 @@ def create_controller(
     | ImmediateTranslationTaskRunner
     | None = None,
     target_language: str = "zh-CN",
+    translation_mode: str = "vision",
     client_version: str = "0.1.0",
     translation_result_sink: Callable[[TranslationResult], None] | None = None,
     state_changed_sink: Callable[[], None] | None = None,
@@ -255,6 +261,7 @@ def create_controller(
         translation_task_runner=translation_task_runner
         or ImmediateTranslationTaskRunner(),
         target_language=target_language,
+        translation_mode=translation_mode,
         client_version=client_version,
         translation_result_sink=translation_result_sink,
         state_changed_sink=state_changed_sink,
@@ -574,11 +581,15 @@ def test_translate_hotkey_starts_background_task_then_pins_result():
     assert len(translation_task_runner.jobs) == 1
     assert statuses[-1] == "正在翻译最近截图（原图）：120 x 80 px。"
     assert messages[-2] == "正在翻译最近截图（原图）：120 x 80 px。"
-    assert messages[-1] == "将自动优化上传图片；翻译完成后会显示图片体积、总耗时和模型耗时。"
+    assert messages[-1] == (
+        "当前翻译模式：视觉模型模式。"
+        "翻译完成后会显示图片体积、OCR 耗时、模型翻译耗时和总耗时。"
+    )
 
     translation_task_runner.complete_next()
 
     assert translation_client.calls == [(screenshot, "zh-CN", "0.1.0")]
+    assert translation_client.translation_modes == ["vision"]
     assert translation_renderer.calls[0][0] is screenshot
     assert translation_renderer.calls[0][1].request_id == "mock_123"
     assert pin_manager.pinned_screenshots == [translation_renderer.rendered_screenshot]
@@ -633,6 +644,7 @@ def test_translate_hotkey_logs_current_pin_as_translation_source():
     translation_task_runner.complete_next()
 
     assert translation_client.calls == [(pinned_screenshot, "zh-CN", "0.1.0")]
+    assert translation_client.translation_modes == ["vision"]
     assert "正在翻译当前贴图：220 x 160 px。" in messages
 
 
@@ -680,8 +692,8 @@ def test_translate_hotkey_logs_provider_diagnostics_after_success():
     controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
 
     assert (
-        "翻译诊断：provider=openai_compatible，模型=local-vision-model，"
-        "真实 API=是，文本块=1，解析=markdown_fence（容错），"
+        "翻译诊断：provider=openai_compatible，模型类型=视觉模型，模型=local-vision-model，"
+        "真实 API=是，模式=视觉模型模式，文本块=1，解析=markdown_fence（容错），"
         "重试=1 次，最终成功=是。"
     ) in messages
 
@@ -822,6 +834,31 @@ def test_translate_hotkey_uses_updated_target_language():
 
     assert translation_client.calls == [(screenshot, "ja", "0.1.0")]
     assert messages[-1] == "翻译请求完成：已更新贴图。"
+
+
+def test_translate_hotkey_uses_updated_translation_mode():
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=1, y=2, width=120, height=80),
+        width=120,
+        height=80,
+        png_bytes=b"png",
+    )
+    state = ClientState(latest_screenshot=screenshot)
+    messages: list[str] = []
+    translation_client = FakeTranslationClient()
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        translation_client=translation_client,
+        translation_mode="vision",
+    )
+
+    controller.set_translation_mode("ocr_text")
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+
+    assert translation_client.calls == [(screenshot, "zh-CN", "0.1.0")]
+    assert translation_client.translation_modes == ["ocr_text"]
+    assert any("当前翻译模式：OCR 快速模式。" in message for message in messages)
 
 
 def test_translation_result_sink_receives_request_id():

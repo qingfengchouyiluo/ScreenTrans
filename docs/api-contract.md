@@ -22,7 +22,9 @@ Response:
   "real_api": true,
   "provider_configured": true,
   "openai_compatible_base_url": "http://127.0.0.1:8317/v1",
-  "openai_compatible_model": "vision-model"
+  "openai_compatible_model": "vision-model",
+  "openai_compatible_text_model": "text-model",
+  "openai_compatible_effective_text_model": "text-model"
 }
 ```
 
@@ -93,12 +95,13 @@ $env:TRANSLATION_PROVIDER = "openai_compatible"
 $env:OPENAI_COMPATIBLE_BASE_URL = "http://127.0.0.1:8317/v1"
 $env:OPENAI_COMPATIBLE_API_KEY = "<your local reverse proxy key>"
 $env:OPENAI_COMPATIBLE_MODEL = "<your vision model name>"
+$env:OPENAI_COMPATIBLE_TEXT_MODEL = "<your faster text model name>"
 .\scripts\run-server.ps1
 ```
 
-CPAMC-style aliases are also supported: `TRANSLATION_PROVIDER=cpamc`, `CPAMC_BASE_URL`, `CPAMC_API_KEY`, and `CPAMC_MODEL`.
+CPAMC-style aliases are also supported: `TRANSLATION_PROVIDER=cpamc`, `CPAMC_BASE_URL`, `CPAMC_API_KEY`, `CPAMC_MODEL`, and `CPAMC_TEXT_MODEL`.
 
-Standard OpenAI-compatible environment names are also accepted: `OPENAI_BASE_URL`, `OPENAI_API_KEY`, and `OPENAI_MODEL`.
+Standard OpenAI-compatible environment names are also accepted: `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `OPENAI_MODEL`, and `OPENAI_TEXT_MODEL`.
 
 If `TRANSLATION_PROVIDER` is not set, the backend falls back to `SCREENSHOT_TRANSLATOR_PROVIDER`, then to `mock`.
 

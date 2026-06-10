@@ -65,6 +65,7 @@ class ClientController:
         translation_task_runner: TranslationTaskRunner,
         target_language: str,
         client_version: str,
+        translation_mode: str = "vision",
         translation_result_sink: Callable[[TranslationResult], None] | None = None,
         state_changed_sink: Callable[[], None] | None = None,
     ) -> None:
@@ -80,6 +81,7 @@ class ClientController:
         self._translation_renderer = translation_renderer
         self._translation_task_runner = translation_task_runner
         self._target_language = target_language
+        self._translation_mode = translation_mode
         self._client_version = client_version
         self._translation_result_sink = translation_result_sink
         self._state_changed_sink = state_changed_sink
@@ -89,6 +91,10 @@ class ClientController:
     def set_target_language(self, target_language: str) -> None:
         self._target_language = target_language
         self._log(f"目标语言已切换为 {target_language}。")
+
+    def set_translation_mode(self, translation_mode: str) -> None:
+        self._translation_mode = translation_mode
+        self._log(f"翻译模式已切换为 {self._format_translation_mode_label()}。")
 
     def handle_hotkey_action(self, action: HotkeyAction) -> None:
         message = describe_hotkey_action(action)
@@ -237,13 +243,17 @@ class ClientController:
         )
         self._set_status(message)
         self._log(message)
-        self._log("将自动优化上传图片；翻译完成后会显示图片体积、总耗时和模型耗时。")
+        self._log(
+            f"当前翻译模式：{self._format_translation_mode_label()}。"
+            "翻译完成后会显示图片体积、OCR 耗时、模型翻译耗时和总耗时。"
+        )
 
         def run_translation() -> TranslationResult:
             return self._translation_client.translate_image(
                 screenshot=screenshot,
                 target_language=self._target_language,
                 client_version=self._client_version,
+                translation_mode=self._translation_mode,
             )
 
         try:
@@ -287,11 +297,7 @@ class ClientController:
             if slow_guidance is not None:
                 self._log(slow_guidance)
         if not result.blocks:
-            self._log(
-                "未识别到文本块：可能是截图区域没有文字、模型不支持图片理解，"
-                "或模型返回格式异常。可以尝试重新框选更小、更清晰的文字区域，"
-                "或更换支持视觉理解的模型。"
-            )
+            self._log(self._format_zero_blocks_guidance(result.diagnostics))
         for block in result.blocks:
             self._log(
                 f"文本块 {block.id}：bbox={block.bbox}，"
@@ -417,8 +423,10 @@ class ClientController:
         return (
             "翻译诊断："
             f"provider={diagnostics.provider}，"
+            f"模型类型={ClientController._format_diagnostic_model_role(diagnostics.translation_mode)}，"
             f"模型={diagnostics.model}，"
             f"真实 API={real_api}，"
+            f"模式={ClientController._format_diagnostic_translation_mode(diagnostics.translation_mode)}，"
             f"文本块={diagnostics.block_count}，"
             f"解析={diagnostics.parser_mode}{fallback}"
             f"{error_suffix}，"
@@ -438,8 +446,10 @@ class ClientController:
         return (
             "翻译诊断："
             f"provider={diagnostics.provider}，"
+            f"模型类型={ClientController._format_diagnostic_model_role(diagnostics.translation_mode)}，"
             f"模型={diagnostics.model}，"
             f"真实 API={real_api}，"
+            f"模式={ClientController._format_diagnostic_translation_mode(diagnostics.translation_mode)}，"
             f"文本块={diagnostics.block_count}，"
             f"解析={diagnostics.parser_mode}{fallback}"
             f"{error_suffix}，"
@@ -487,7 +497,9 @@ class ClientController:
             ("准备", diagnostics.client_prepare_ms),
             ("HTTP/上传", diagnostics.client_http_ms),
             ("后端", diagnostics.backend_total_ms),
+            ("OCR", diagnostics.ocr_ms),
             ("模型", diagnostics.model_call_ms),
+            ("文本翻译", diagnostics.text_translation_ms),
             ("解析", diagnostics.parse_ms),
             ("重试模型", diagnostics.retry_model_call_ms),
         ]
@@ -512,8 +524,42 @@ class ClientController:
         return (
             "本次翻译耗时较长："
             f"{ClientController._format_duration_ms(total_ms)}。"
-            "可以尝试截取更小的文字区域，或在 API 配置里切换响应更快的模型。"
+            "可以尝试截取更小的文字区域、切换 OCR 快速模式，或在 API 配置里切换响应更快的模型。"
         )
+
+    @staticmethod
+    def _format_zero_blocks_guidance(
+        diagnostics: TranslationDiagnostics | None,
+    ) -> str:
+        if diagnostics is not None and diagnostics.translation_mode == "ocr_text":
+            return (
+                "未识别到文本块：可能是截图区域没有文字、OCR 没识别出来，"
+                "或模型返回格式异常。可以尝试重新框选更小、更清晰的文字区域，"
+                "或切回视觉模型模式。"
+            )
+
+        return (
+            "未识别到文本块：可能是截图区域没有文字、模型不支持图片理解，"
+            "或模型返回格式异常。可以尝试重新框选更小、更清晰的文字区域，"
+            "或更换支持视觉理解的模型。"
+        )
+
+    def _format_translation_mode_label(self) -> str:
+        if self._translation_mode == "ocr_text":
+            return "OCR 快速模式"
+        return "视觉模型模式"
+
+    @staticmethod
+    def _format_diagnostic_translation_mode(translation_mode: str) -> str:
+        if translation_mode == "ocr_text":
+            return "OCR 快速模式"
+        return "视觉模型模式"
+
+    @staticmethod
+    def _format_diagnostic_model_role(translation_mode: str) -> str:
+        if translation_mode == "ocr_text":
+            return "文本模型"
+        return "视觉模型"
 
     @staticmethod
     def _format_duration_ms(value: int | None) -> str:

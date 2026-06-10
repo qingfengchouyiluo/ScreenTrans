@@ -17,6 +17,10 @@ def health(request: Request) -> dict[str, object]:
         "provider_configured": _is_provider_configured(config),
         "openai_compatible_base_url": config.openai_compatible_base_url or "",
         "openai_compatible_model": config.openai_compatible_model or "",
+        "openai_compatible_text_model": config.openai_compatible_text_model or "",
+        "openai_compatible_effective_text_model": (
+            config.openai_compatible_text_model or config.openai_compatible_model or ""
+        ),
     }
 
 

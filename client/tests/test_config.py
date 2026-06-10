@@ -17,10 +17,12 @@ def test_load_config_uses_defaults(tmp_path):
     assert config.app_name == "ScreenTrans"
     assert config.backend_url == "http://127.0.0.1:8000"
     assert config.target_language == "zh-CN"
+    assert config.translation_mode == "vision"
     assert config.help_readme_path.name == "windows-portable-readme.txt"
     assert config.help_readme_path.parent.name == "docs"
     assert config_module.DEFAULT_TARGET_LANGUAGE == "zh-CN"
     assert config_module.TARGET_LANGUAGE_OPTIONS["zh-CN"] == "简体中文"
+    assert config_module.TRANSLATION_MODE_OPTIONS["ocr_text"] == "OCR 快速模式"
 
 
 def test_load_config_reads_user_settings(tmp_path):
@@ -30,6 +32,7 @@ def test_load_config_reads_user_settings(tmp_path):
         {
             "backend_url": "http://127.0.0.1:9000",
             "target_language": "ja",
+            "translation_mode": "ocr_text",
         },
     )
 
@@ -37,6 +40,7 @@ def test_load_config_reads_user_settings(tmp_path):
 
     assert config.backend_url == "http://127.0.0.1:9000"
     assert config.target_language == "ja"
+    assert config.translation_mode == "ocr_text"
 
 
 def test_load_config_reads_hotkey_settings(tmp_path):
@@ -116,6 +120,25 @@ def test_save_target_language_preserves_other_settings(tmp_path):
     assert config.target_language == "en"
 
 
+def test_save_translation_mode_preserves_other_settings(tmp_path):
+    settings_path = tmp_path / "settings.json"
+    save_user_settings(
+        settings_path,
+        {
+            "backend_url": "http://127.0.0.1:9000",
+            "target_language": "zh-CN",
+            "translation_mode": "vision",
+        },
+    )
+
+    config_module.save_translation_mode(settings_path, "ocr_text")
+
+    config = load_config(settings_path)
+    assert config.backend_url == "http://127.0.0.1:9000"
+    assert config.target_language == "zh-CN"
+    assert config.translation_mode == "ocr_text"
+
+
 def test_save_hotkeys_preserves_other_settings(tmp_path):
     settings_path = tmp_path / "settings.json"
     save_user_settings(
@@ -144,3 +167,12 @@ def test_load_config_falls_back_for_unsupported_target_language(tmp_path):
     config = load_config(settings_path)
 
     assert config.target_language == config_module.DEFAULT_TARGET_LANGUAGE
+
+
+def test_load_config_falls_back_for_unsupported_translation_mode(tmp_path):
+    settings_path = tmp_path / "settings.json"
+    save_user_settings(settings_path, {"translation_mode": "unsupported"})
+
+    config = load_config(settings_path)
+
+    assert config.translation_mode == config_module.DEFAULT_TRANSLATION_MODE
