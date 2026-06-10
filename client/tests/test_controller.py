@@ -61,8 +61,14 @@ class FakePinManager:
 
 
 class FakePinnedWindow:
-    def __init__(self, current_screenshot: CapturedScreenshot) -> None:
+    def __init__(
+        self,
+        current_screenshot: CapturedScreenshot,
+        translation_source_screenshot: CapturedScreenshot | None = None,
+    ) -> None:
         self.current_screenshot = current_screenshot
+        if translation_source_screenshot is not None:
+            self.translation_source_screenshot = translation_source_screenshot
 
 
 class FakeClipboard:
@@ -707,6 +713,48 @@ def test_translate_hotkey_logs_current_pin_as_translation_source():
 
     assert translation_client.calls == [(pinned_screenshot, "zh-CN", "0.1.0")]
     assert translation_client.translation_modes == ["vision"]
+    assert "正在翻译当前贴图：220 x 160 px。" in messages
+
+
+def test_translate_hotkey_uses_original_source_when_pin_shows_translated_image():
+    latest_screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=1, y=2, width=120, height=80),
+        width=120,
+        height=80,
+        png_bytes=b"latest-png",
+    )
+    original_screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=9, y=10, width=220, height=160),
+        width=220,
+        height=160,
+        png_bytes=b"original-png",
+    )
+    translated_screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=9, y=10, width=220, height=160),
+        width=220,
+        height=160,
+        png_bytes=b"translated-png",
+    )
+    state = ClientState(latest_screenshot=latest_screenshot)
+    messages: list[str] = []
+    pin_manager = FakePinManager()
+    pin_manager.windows = [
+        FakePinnedWindow(
+            translated_screenshot,
+            translation_source_screenshot=original_screenshot,
+        )
+    ]
+    translation_client = FakeTranslationClient()
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        pin_manager=pin_manager,
+        translation_client=translation_client,
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+
+    assert translation_client.calls == [(original_screenshot, "zh-CN", "0.1.0")]
     assert "正在翻译当前贴图：220 x 160 px。" in messages
 
 

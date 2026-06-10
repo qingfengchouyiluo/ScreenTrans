@@ -71,6 +71,10 @@ class PinWindow(QWidget):
         return self._current_screenshot
 
     @property
+    def translation_source_screenshot(self) -> CapturedScreenshot:
+        return self._alternate_screenshot or self._current_screenshot
+
+    @property
     def scale_factor(self) -> float:
         return self._scale_factor
 

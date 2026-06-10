@@ -50,12 +50,15 @@ def test_pin_window_toggles_between_primary_and_alternate_image():
 
     try:
         assert window.current_screenshot is translated
+        assert window.translation_source_screenshot is original
 
         window.toggle_image()
         assert window.current_screenshot is original
+        assert window.translation_source_screenshot is original
 
         window.toggle_image()
         assert window.current_screenshot is translated
+        assert window.translation_source_screenshot is original
     finally:
         window.close()
         app.processEvents()

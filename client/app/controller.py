@@ -618,7 +618,16 @@ class ClientController:
         if not windows:
             return None
 
-        current = getattr(windows[-1], "current_screenshot", None)
+        current_window = windows[-1]
+        translation_source = getattr(
+            current_window,
+            "translation_source_screenshot",
+            None,
+        )
+        if isinstance(translation_source, CapturedScreenshot):
+            return translation_source
+
+        current = getattr(current_window, "current_screenshot", None)
         if isinstance(current, CapturedScreenshot):
             return current
         return None
