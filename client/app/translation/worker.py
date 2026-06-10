@@ -16,6 +16,8 @@ class TranslationTaskRunner(Protocol):
         on_error: Callable[[Exception], None],
     ) -> None: ...
 
+    def cancel_current(self) -> bool: ...
+
 
 class QtTranslationTaskRunner(QObject):
     _succeeded = Signal(int, object)
@@ -33,6 +35,7 @@ class QtTranslationTaskRunner(QObject):
         ] = {}
         self._threads: dict[int, QThread] = {}
         self._workers: dict[int, _TranslationWorker] = {}
+        self._current_task_id: int | None = None
         self._succeeded.connect(self._deliver_success)
         self._failed.connect(self._deliver_failure)
 
@@ -52,6 +55,7 @@ class QtTranslationTaskRunner(QObject):
         self._callbacks[task_id] = (on_success, on_error)
         self._threads[task_id] = thread
         self._workers[task_id] = worker
+        self._current_task_id = task_id
 
         thread.started.connect(worker.run)
         worker.succeeded.connect(self._succeeded)
@@ -61,6 +65,16 @@ class QtTranslationTaskRunner(QObject):
         thread.finished.connect(lambda task_id=task_id: self._cleanup(task_id))
 
         thread.start()
+
+    def cancel_current(self) -> bool:
+        task_id = self._current_task_id
+        if task_id is None:
+            return False
+
+        removed = self._callbacks.pop(task_id, None) is not None
+        if removed:
+            self._current_task_id = None
+        return removed
 
     @Slot(int, object)
     def _deliver_success(self, task_id: int, result: TranslationResult) -> None:
@@ -83,6 +97,8 @@ class QtTranslationTaskRunner(QObject):
     def _cleanup(self, task_id: int) -> None:
         self._threads.pop(task_id, None)
         self._workers.pop(task_id, None)
+        if self._current_task_id == task_id:
+            self._current_task_id = None
 
 
 class _TranslationWorker(QObject):

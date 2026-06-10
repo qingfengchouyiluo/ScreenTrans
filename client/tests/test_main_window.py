@@ -246,6 +246,7 @@ def test_main_window_home_quick_actions_are_clear_and_operable(tmp_path):
     window.capture_requested.connect(lambda: actions.append("capture"))
     window.pin_latest_requested.connect(lambda: actions.append("pin"))
     window.translate_latest_requested.connect(lambda: actions.append("translate"))
+    window.cancel_translation_requested.connect(lambda: actions.append("cancel"))
 
     try:
         assert window.home_current_state_card.objectName() == "FeatureCard"
@@ -255,14 +256,23 @@ def test_main_window_home_quick_actions_are_clear_and_operable(tmp_path):
         assert window.home_capture_button.text() == "开始截图"
         assert window.home_pin_button.text() == "固定贴图"
         assert window.home_translate_button.text() == "立即翻译"
+        assert window.home_cancel_translation_button.text() == "取消翻译"
+        assert not window.home_cancel_translation_button.isEnabled()
         assert window.home_settings_button.text() == "配置设置"
 
         window.home_capture_button.click()
         window.home_pin_button.click()
         window.home_translate_button.click()
         window.home_settings_button.click()
+        window.set_translation_active(True)
+        assert not window.home_translate_button.isEnabled()
+        assert window.home_cancel_translation_button.isEnabled()
+        window.home_cancel_translation_button.click()
+        window.set_translation_active(False)
+        assert window.home_translate_button.isEnabled()
+        assert not window.home_cancel_translation_button.isEnabled()
 
-        assert actions == ["capture", "pin", "translate"]
+        assert actions == ["capture", "pin", "translate", "cancel"]
         assert window.page_stack.currentWidget() is window.settings_page
     finally:
         window.close()
@@ -323,6 +333,12 @@ def test_main_window_home_uses_modern_workspace_layout(tmp_path):
         assert window.home_capture_button.property("commandButton") is True
         assert window.home_pin_button.property("commandButton") is True
         assert window.home_translate_button.property("commandButton") is True
+        assert window.home_cancel_translation_button.property("commandButton") is True
+        assert window.pinboard_cancel_translation_button.property("commandButton") is True
+        assert not window.pinboard_cancel_translation_button.isEnabled()
+        window.set_translation_active(True)
+        assert window.pinboard_cancel_translation_button.isEnabled()
+        window.set_translation_active(False)
         assert window.home_capture_action_card.minimumHeight() <= 140
         assert window.home_pin_action_card.minimumHeight() <= 140
         assert window.home_translate_action_card.minimumHeight() <= 140

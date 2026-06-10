@@ -83,11 +83,13 @@ class ClientMainWindow(QMainWindow):
     capture_requested = Signal()
     pin_latest_requested = Signal()
     translate_latest_requested = Signal()
+    cancel_translation_requested = Signal()
     close_all_pins_requested = Signal()
 
     def __init__(self, config: ClientConfig) -> None:
         super().__init__()
         self.config = config
+        self._translation_active = False
         self.setWindowTitle("ScreenTrans")
         self.setMinimumSize(1080, 700)
 
@@ -505,8 +507,22 @@ class ClientMainWindow(QMainWindow):
         self.pinboard_pin_count_value_label.setText(pin_count_text)
         self.pinboard_pin_count_metric_label.setText(pin_count_text)
         self.pinboard_repin_button.setEnabled(has_screenshot)
-        self.pinboard_translate_button.setEnabled(has_screenshot)
+        self.pinboard_translate_button.setEnabled(
+            has_screenshot and not self._translation_active
+        )
         self.pinboard_close_all_button.setEnabled(pin_count > 0)
+
+    def set_translation_active(self, active: bool) -> None:
+        self._translation_active = active
+        if hasattr(self, "home_translate_button"):
+            self.home_translate_button.setEnabled(not active)
+        if hasattr(self, "home_cancel_translation_button"):
+            self.home_cancel_translation_button.setEnabled(active)
+        if hasattr(self, "pinboard_cancel_translation_button"):
+            self.pinboard_cancel_translation_button.setEnabled(active)
+        if hasattr(self, "pinboard_translate_button"):
+            has_screenshot = self.pinboard_screenshot_value_label.text() != "暂无截图"
+            self.pinboard_translate_button.setEnabled(has_screenshot and not active)
 
     def record_system_message(self, message: str) -> None:
         timestamp = datetime.now().strftime("%H:%M:%S")
@@ -1008,11 +1024,24 @@ class ClientMainWindow(QMainWindow):
     def _build_home_activity_card(self) -> QWidget:
         title_label = QLabel("运行日志")
         title_label.setObjectName("CardTitle")
+        self.home_cancel_translation_button = QPushButton("取消翻译")
+        self.home_cancel_translation_button.setProperty("commandButton", True)
+        self.home_cancel_translation_button.setEnabled(False)
+        self.home_cancel_translation_button.clicked.connect(
+            self.cancel_translation_requested.emit
+        )
+
+        header_layout = QHBoxLayout()
+        header_layout.setContentsMargins(0, 0, 0, 0)
+        header_layout.setSpacing(8)
+        header_layout.addWidget(title_label)
+        header_layout.addStretch()
+        header_layout.addWidget(self.home_cancel_translation_button)
 
         layout = QVBoxLayout()
         layout.setContentsMargins(16, 14, 16, 14)
         layout.setSpacing(8)
-        layout.addWidget(title_label)
+        layout.addLayout(header_layout)
         layout.addWidget(self.status_label)
         layout.addWidget(self.event_log, 1)
 
@@ -1275,6 +1304,12 @@ class ClientMainWindow(QMainWindow):
         self.pinboard_translate_button = QPushButton("立即翻译")
         self.pinboard_translate_button.setProperty("commandButton", True)
         self.pinboard_translate_button.clicked.connect(self.translate_latest_requested.emit)
+        self.pinboard_cancel_translation_button = QPushButton("取消翻译")
+        self.pinboard_cancel_translation_button.setProperty("commandButton", True)
+        self.pinboard_cancel_translation_button.setEnabled(False)
+        self.pinboard_cancel_translation_button.clicked.connect(
+            self.cancel_translation_requested.emit
+        )
         self.pinboard_close_all_button = QPushButton("关闭所有贴图")
         self.pinboard_close_all_button.setProperty("commandButton", True)
         self.pinboard_close_all_button.clicked.connect(self.close_all_pins_requested.emit)
@@ -1284,6 +1319,7 @@ class ClientMainWindow(QMainWindow):
         self.pinboard_actions_layout.setSpacing(10)
         self.pinboard_actions_layout.addWidget(self.pinboard_repin_button)
         self.pinboard_actions_layout.addWidget(self.pinboard_translate_button)
+        self.pinboard_actions_layout.addWidget(self.pinboard_cancel_translation_button)
         self.pinboard_actions_layout.addWidget(self.pinboard_close_all_button)
         self.pinboard_actions_layout.addStretch()
         self.pinboard_actions_card = QWidget()

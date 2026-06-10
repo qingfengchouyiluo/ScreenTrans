@@ -93,6 +93,20 @@ def run_app() -> int:
         window.setWindowIcon(app_icon)
     translation_client = TranslationApiClient(config.backend_url)
     pin_manager = PinManager(message_sink=window.record_system_message)
+    slow_translation_timer = QTimer(window)
+    slow_translation_timer.setSingleShot(True)
+
+    def handle_translation_slow_warning() -> None:
+        if not controller.translation_in_progress:
+            return
+
+        if controller.translation_mode == "ocr_text":
+            message = (
+                "OCR 快速模式仍在进行中：可能慢在 OCR 识别或文本模型翻译。"
+                "可以尝试缩小截图区域，或在 API 配置里切换更快的文本翻译模型。"
+            )
+            window.set_status_message("OCR 快速模式仍在翻译中，可继续等待或取消。")
+            window.record_system_message(message)
 
     def refresh_pinboard_status() -> None:
         window.update_pinboard_status(
@@ -101,6 +115,15 @@ def run_app() -> int:
             request_id=state.latest_translation_request_id,
             pin_count=len(pin_manager.windows),
         )
+
+    def handle_translation_activity(active: bool) -> None:
+        window.set_translation_active(active)
+        if active and controller.translation_mode == "ocr_text":
+            slow_translation_timer.start(15_000)
+        else:
+            slow_translation_timer.stop()
+
+    slow_translation_timer.timeout.connect(handle_translation_slow_warning)
 
     def handle_translation_result(result) -> None:
         window.set_last_request_id(result.request_id)
@@ -134,6 +157,7 @@ def run_app() -> int:
         client_version=config.app_version,
         translation_result_sink=handle_translation_result,
         state_changed_sink=refresh_pinboard_status,
+        translation_activity_sink=handle_translation_activity,
     )
 
     def handle_target_language_changed(target_language: str) -> None:
@@ -222,6 +246,7 @@ def run_app() -> int:
     window.translate_latest_requested.connect(
         lambda: controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
     )
+    window.cancel_translation_requested.connect(controller.cancel_translation)
     window.close_all_pins_requested.connect(handle_close_all_pins)
     bridge = HotkeyBridge()
     bridge.action_received.connect(controller.handle_hotkey_action)

@@ -68,6 +68,7 @@ class ClientController:
         translation_mode: str = "vision",
         translation_result_sink: Callable[[TranslationResult], None] | None = None,
         state_changed_sink: Callable[[], None] | None = None,
+        translation_activity_sink: Callable[[bool], None] | None = None,
     ) -> None:
         self._state = state
         self._message_sink = message_sink
@@ -85,8 +86,19 @@ class ClientController:
         self._client_version = client_version
         self._translation_result_sink = translation_result_sink
         self._state_changed_sink = state_changed_sink
+        self._translation_activity_sink = translation_activity_sink
         self._active_selection: ManualSelectionSession | None = None
         self._translation_in_progress = False
+        self._next_translation_token = 1
+        self._active_translation_token: int | None = None
+
+    @property
+    def translation_in_progress(self) -> bool:
+        return self._translation_in_progress
+
+    @property
+    def translation_mode(self) -> str:
+        return self._translation_mode
 
     def set_target_language(self, target_language: str) -> None:
         self._target_language = target_language
@@ -107,6 +119,20 @@ class ClientController:
             self._pin_latest_screenshot()
         elif action is HotkeyAction.TRANSLATE:
             self._translate_latest_screenshot()
+
+    def cancel_translation(self) -> None:
+        if not self._translation_in_progress:
+            message = "当前没有正在进行的翻译。"
+            self._set_status(message)
+            self._log(message)
+            return
+
+        self._translation_in_progress = False
+        self._active_translation_token = None
+        self._cancel_running_translation_task()
+        self._notify_translation_activity(False)
+        self._set_status("已取消当前翻译。")
+        self._log("已取消当前翻译；后台请求如果稍后返回，将不会更新贴图或历史记录。")
 
     def _start_capture_selection(self) -> None:
         if self._active_selection is not None:
@@ -236,7 +262,7 @@ class ClientController:
             self._log(message)
             return
 
-        self._translation_in_progress = True
+        task_token = self._begin_translation_task()
         message = (
             f"正在翻译{source_label}："
             f"{screenshot.width} x {screenshot.height} px。"
@@ -247,6 +273,10 @@ class ClientController:
             f"当前翻译模式：{self._format_translation_mode_label()}。"
             "翻译完成后会显示图片体积、OCR 耗时、模型翻译耗时和总耗时。"
         )
+        self._log("翻译阶段：准备图片和上传请求。")
+        mode_stage = self._format_translation_waiting_stage()
+        self._set_status(mode_stage)
+        self._log(mode_stage)
 
         def run_translation() -> TranslationResult:
             return self._translation_client.translate_image(
@@ -259,11 +289,15 @@ class ClientController:
         try:
             self._translation_task_runner.start(
                 run_translation,
-                lambda result: self._handle_translation_success(screenshot, result),
-                self._handle_translation_failure,
+                lambda result: self._handle_translation_success(
+                    task_token,
+                    screenshot,
+                    result,
+                ),
+                lambda exc: self._handle_translation_failure(task_token, exc),
             )
         except Exception as exc:
-            self._translation_in_progress = False
+            self._finish_translation_task(task_token)
             logger.exception("Translation task failed to start")
             self._set_status("启动翻译任务失败。")
             self._log(f"启动翻译任务失败：{exc}")
@@ -271,13 +305,17 @@ class ClientController:
 
     def _handle_translation_success(
         self,
+        task_token: int,
         screenshot: CapturedScreenshot,
         result: TranslationResult,
     ) -> None:
+        if not self._is_active_translation_task(task_token):
+            return
+
         try:
             self._record_translation_result(screenshot, result)
         finally:
-            self._translation_in_progress = False
+            self._finish_translation_task(task_token)
 
     def _record_translation_result(
         self,
@@ -305,6 +343,9 @@ class ClientController:
             )
 
         try:
+            render_stage = "翻译阶段：渲染覆盖图中。"
+            self._set_status(render_stage)
+            self._log(render_stage)
             translated_screenshot = self._translation_renderer.render(screenshot, result)
             self._pin_manager.pin(
                 translated_screenshot,
@@ -327,11 +368,51 @@ class ClientController:
         self._log("翻译请求完成：已更新贴图。")
         self._notify_state_changed()
 
-    def _handle_translation_failure(self, exc: Exception) -> None:
-        self._translation_in_progress = False
+    def _handle_translation_failure(self, task_token: int, exc: Exception) -> None:
+        if not self._is_active_translation_task(task_token):
+            return
+
+        self._finish_translation_task(task_token)
         logger.error("Translation request failed: %s", exc)
         self._set_status("翻译请求失败。")
         self._log(f"翻译请求失败：{self._format_exception(exc)}")
+
+    def _begin_translation_task(self) -> int:
+        task_token = self._next_translation_token
+        self._next_translation_token += 1
+        self._translation_in_progress = True
+        self._active_translation_token = task_token
+        self._notify_translation_activity(True)
+        return task_token
+
+    def _finish_translation_task(self, task_token: int) -> None:
+        if not self._is_active_translation_task(task_token):
+            return
+
+        self._translation_in_progress = False
+        self._active_translation_token = None
+        self._notify_translation_activity(False)
+
+    def _is_active_translation_task(self, task_token: int) -> bool:
+        return (
+            self._translation_in_progress
+            and self._active_translation_token == task_token
+        )
+
+    def _notify_translation_activity(self, active: bool) -> None:
+        if self._translation_activity_sink is not None:
+            self._translation_activity_sink(active)
+
+    def _cancel_running_translation_task(self) -> None:
+        cancel_current = getattr(self._translation_task_runner, "cancel_current", None)
+        if not callable(cancel_current):
+            return
+
+        try:
+            cancel_current()
+        except Exception as exc:
+            logger.warning("Unable to cancel translation task callback: %s", exc)
+            self._log(f"取消后台翻译回调失败：{exc}")
 
     def _clear_active_selection(self) -> None:
         self._active_selection = None
@@ -521,6 +602,19 @@ class ClientController:
         if total_ms < _SLOW_TRANSLATION_MS:
             return None
 
+        if diagnostics.translation_mode == "ocr_text":
+            ocr_duration = ClientController._format_duration_ms(diagnostics.ocr_ms)
+            text_duration = ClientController._format_duration_ms(
+                diagnostics.text_translation_ms or diagnostics.model_call_ms
+            )
+            return (
+                "OCR 快速模式耗时较长："
+                f"{ClientController._format_duration_ms(total_ms)}。"
+                f"OCR={ocr_duration}，文本翻译={text_duration}。"
+                "如果 OCR 耗时高，可以缩小截图区域；如果文本翻译耗时高，"
+                "可以在 API 配置里切换更快的文本翻译模型。"
+            )
+
         return (
             "本次翻译耗时较长："
             f"{ClientController._format_duration_ms(total_ms)}。"
@@ -548,6 +642,11 @@ class ClientController:
         if self._translation_mode == "ocr_text":
             return "OCR 快速模式"
         return "视觉模型模式"
+
+    def _format_translation_waiting_stage(self) -> str:
+        if self._translation_mode == "ocr_text":
+            return "翻译阶段：OCR 识别中，随后进入文本模型翻译中。"
+        return "翻译阶段：视觉模型识别和翻译中。"
 
     @staticmethod
     def _format_diagnostic_translation_mode(translation_mode: str) -> str:

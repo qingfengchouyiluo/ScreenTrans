@@ -215,6 +215,36 @@ class QueuedTranslationTaskRunner:
         _job, _on_success, on_error = self.jobs.pop(0)
         on_error(exc)
 
+    def cancel_current(self) -> bool:
+        if not self.jobs:
+            return False
+
+        self.jobs.pop()
+        return True
+
+
+class LateResultTranslationTaskRunner:
+    def __init__(self) -> None:
+        self.jobs: list[
+            tuple[
+                Callable[[], TranslationResult],
+                Callable[[TranslationResult], None],
+                Callable[[Exception], None],
+            ]
+        ] = []
+
+    def start(
+        self,
+        job: Callable[[], TranslationResult],
+        on_success: Callable[[TranslationResult], None],
+        on_error: Callable[[Exception], None],
+    ) -> None:
+        self.jobs.append((job, on_success, on_error))
+
+    def complete_next(self) -> None:
+        job, on_success, _on_error = self.jobs.pop(0)
+        on_success(job())
+
 
 class ImmediateTranslationTaskRunner:
     def start(
@@ -227,6 +257,9 @@ class ImmediateTranslationTaskRunner:
             on_success(job())
         except Exception as exc:
             on_error(exc)
+
+    def cancel_current(self) -> bool:
+        return False
 
 
 def create_controller(
@@ -246,6 +279,7 @@ def create_controller(
     client_version: str = "0.1.0",
     translation_result_sink: Callable[[TranslationResult], None] | None = None,
     state_changed_sink: Callable[[], None] | None = None,
+    translation_activity_sink: Callable[[bool], None] | None = None,
     clipboard: FakeClipboard | None = None,
     screenshot_saver: FakeScreenshotSaver | None = None,
 ) -> ClientController:
@@ -265,6 +299,7 @@ def create_controller(
         client_version=client_version,
         translation_result_sink=translation_result_sink,
         state_changed_sink=state_changed_sink,
+        translation_activity_sink=translation_activity_sink,
         clipboard=clipboard or FakeClipboard(),
         screenshot_saver=screenshot_saver or FakeScreenshotSaver(),
     )
@@ -579,12 +614,14 @@ def test_translate_hotkey_starts_background_task_then_pins_result():
     assert translation_renderer.calls == []
     assert pin_manager.pinned_screenshots == []
     assert len(translation_task_runner.jobs) == 1
-    assert statuses[-1] == "正在翻译最近截图（原图）：120 x 80 px。"
-    assert messages[-2] == "正在翻译最近截图（原图）：120 x 80 px。"
-    assert messages[-1] == (
+    assert statuses[-1] == "翻译阶段：视觉模型识别和翻译中。"
+    assert messages[-4] == "正在翻译最近截图（原图）：120 x 80 px。"
+    assert messages[-3] == (
         "当前翻译模式：视觉模型模式。"
         "翻译完成后会显示图片体积、OCR 耗时、模型翻译耗时和总耗时。"
     )
+    assert messages[-2] == "翻译阶段：准备图片和上传请求。"
+    assert messages[-1] == "翻译阶段：视觉模型识别和翻译中。"
 
     translation_task_runner.complete_next()
 
@@ -600,9 +637,10 @@ def test_translate_hotkey_starts_background_task_then_pins_result():
         "翻译完成：已更新当前贴图为译图，120 x 80 px。"
         "单击贴图可切换原图/译图。"
     )
-    assert messages[-4:] == [
+    assert messages[-5:] == [
         "翻译结果：mock_123，120 x 80 px，1 个文本块。",
         "文本块 block-1：bbox=[10, 20, 80, 24]，译文=Mock translated text",
+        "翻译阶段：渲染覆盖图中。",
         (
             "翻译完成：已更新当前贴图为译图，120 x 80 px。"
             "单击贴图可切换原图/译图。"
@@ -791,6 +829,63 @@ def test_translate_hotkey_logs_timing_and_slow_guidance_after_success():
     assert any("本次翻译耗时较长" in message for message in messages)
 
 
+def test_translate_hotkey_logs_ocr_slow_guidance_after_success():
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=1, y=2, width=1200, height=900),
+        width=1200,
+        height=900,
+        png_bytes=b"png",
+    )
+    diagnostics = TranslationDiagnostics(
+        provider="openai_compatible",
+        model="fast-text-model",
+        real_api=True,
+        image_width=1200,
+        image_height=900,
+        block_count=1,
+        parser_fallback_used=False,
+        parser_mode="strict_json",
+        translation_mode="ocr_text",
+        error_type=None,
+        retry_count=0,
+        retry_succeeded=False,
+        zero_blocks=False,
+        client_total_ms=22_400,
+        backend_total_ms=21_900,
+        ocr_ms=9_600,
+        text_translation_ms=12_100,
+    )
+    translation_client = DiagnosticTranslationClient(
+        blocks=[
+            TranslationBlock(
+                id="block-1",
+                bbox=[10, 20, 80, 24],
+                source_text="Hello",
+                translated_text="你好",
+                confidence=0.99,
+            )
+        ],
+        diagnostics=diagnostics,
+    )
+    state = ClientState(latest_screenshot=screenshot)
+    messages: list[str] = []
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        translation_client=translation_client,
+        translation_mode="ocr_text",
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+
+    assert any("耗时：总耗时=22.4 s" in message for message in messages)
+    assert any(
+        "OCR 快速模式耗时较长：22.4 s。OCR=9.6 s，文本翻译=12.1 s。"
+        in message
+        for message in messages
+    )
+
+
 def test_translate_hotkey_notifies_state_changed_after_rendering_result():
     screenshot = CapturedScreenshot(
         region=ScreenRegion(x=1, y=2, width=120, height=80),
@@ -859,6 +954,10 @@ def test_translate_hotkey_uses_updated_translation_mode():
     assert translation_client.calls == [(screenshot, "zh-CN", "0.1.0")]
     assert translation_client.translation_modes == ["ocr_text"]
     assert any("当前翻译模式：OCR 快速模式。" in message for message in messages)
+    assert any(
+        message == "翻译阶段：OCR 识别中，随后进入文本模型翻译中。"
+        for message in messages
+    )
 
 
 def test_translation_result_sink_receives_request_id():
@@ -908,6 +1007,69 @@ def test_translate_hotkey_rejects_duplicate_request_while_running():
     assert len(translation_task_runner.jobs) == 1
     assert statuses[-1] == "翻译正在进行中。"
     assert messages[-1] == "翻译正在进行中。"
+
+
+def test_cancel_translation_without_running_task_logs_clear_message():
+    state = ClientState()
+    messages: list[str] = []
+    statuses: list[str] = []
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        statuses=statuses,
+    )
+
+    controller.cancel_translation()
+
+    assert statuses[-1] == "当前没有正在进行的翻译。"
+    assert messages[-1] == "当前没有正在进行的翻译。"
+
+
+def test_cancel_translation_ignores_late_background_result():
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=1, y=2, width=120, height=80),
+        width=120,
+        height=80,
+        png_bytes=b"png",
+    )
+    state = ClientState(latest_screenshot=screenshot)
+    messages: list[str] = []
+    statuses: list[str] = []
+    activities: list[bool] = []
+    observed_results: list[str] = []
+    pin_manager = FakePinManager()
+    translation_client = FakeTranslationClient()
+    translation_renderer = FakeTranslationRenderer()
+    translation_task_runner = LateResultTranslationTaskRunner()
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        statuses=statuses,
+        pin_manager=pin_manager,
+        translation_client=translation_client,
+        translation_renderer=translation_renderer,
+        translation_task_runner=translation_task_runner,
+        translation_result_sink=lambda result: observed_results.append(
+            result.request_id
+        ),
+        translation_activity_sink=activities.append,
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+    controller.cancel_translation()
+    translation_task_runner.complete_next()
+
+    assert activities == [True, False]
+    assert statuses[-1] == "已取消当前翻译。"
+    assert messages[-1] == (
+        "已取消当前翻译；后台请求如果稍后返回，将不会更新贴图或历史记录。"
+    )
+    assert translation_client.calls == [(screenshot, "zh-CN", "0.1.0")]
+    assert translation_renderer.calls == []
+    assert pin_manager.pinned_screenshots == []
+    assert observed_results == []
+    assert state.latest_translation_request_id is None
+    assert state.latest_translated_screenshot is None
 
 
 def test_translate_hotkey_logs_background_task_failure():
