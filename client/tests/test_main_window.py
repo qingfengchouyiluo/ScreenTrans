@@ -53,8 +53,8 @@ def test_main_window_exposes_language_and_backend_status_controls(tmp_path):
             window.translation_mode_combo.itemData(index)
             for index in range(window.translation_mode_combo.count())
         ]
-        assert mode_codes == ["vision", "ocr_text"]
-        assert window.current_translation_mode() == "vision"
+        assert mode_codes == ["auto", "vision", "ocr_text"]
+        assert window.current_translation_mode() == "auto"
 
         window.set_backend_connected("openai_compatible")
         window.set_last_request_id("openai_compatible_123")

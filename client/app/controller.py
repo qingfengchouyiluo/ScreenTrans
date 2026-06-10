@@ -20,6 +20,9 @@ from client.app.translation.worker import TranslationTaskRunner
 
 logger = logging.getLogger(__name__)
 _SLOW_TRANSLATION_MS = 15_000
+_AUTO_OCR_AREA_THRESHOLD = 450_000
+_AUTO_OCR_WIDTH_THRESHOLD = 900
+_AUTO_OCR_HEIGHT_THRESHOLD = 520
 
 
 class ManualSelectionSession(Protocol):
@@ -91,6 +94,7 @@ class ClientController:
         self._translation_in_progress = False
         self._next_translation_token = 1
         self._active_translation_token: int | None = None
+        self._active_translation_mode: str | None = None
 
     @property
     def translation_in_progress(self) -> bool:
@@ -100,13 +104,17 @@ class ClientController:
     def translation_mode(self) -> str:
         return self._translation_mode
 
+    @property
+    def active_translation_mode(self) -> str:
+        return self._active_translation_mode or self._translation_mode
+
     def set_target_language(self, target_language: str) -> None:
         self._target_language = target_language
         self._log(f"目标语言已切换为 {target_language}。")
 
     def set_translation_mode(self, translation_mode: str) -> None:
         self._translation_mode = translation_mode
-        self._log(f"翻译模式已切换为 {self._format_translation_mode_label()}。")
+        self._log(f"翻译模式已切换为 {self._format_current_translation_mode_label()}。")
 
     def handle_hotkey_action(self, action: HotkeyAction) -> None:
         message = describe_hotkey_action(action)
@@ -129,6 +137,7 @@ class ClientController:
 
         self._translation_in_progress = False
         self._active_translation_token = None
+        self._active_translation_mode = None
         self._cancel_running_translation_task()
         self._notify_translation_activity(False)
         self._set_status("已取消当前翻译。")
@@ -262,7 +271,10 @@ class ClientController:
             self._log(message)
             return
 
-        task_token = self._begin_translation_task()
+        effective_translation_mode = self._effective_translation_mode_for_screenshot(
+            screenshot
+        )
+        task_token = self._begin_translation_task(effective_translation_mode)
         message = (
             f"正在翻译{source_label}："
             f"{screenshot.width} x {screenshot.height} px。"
@@ -270,11 +282,12 @@ class ClientController:
         self._set_status(message)
         self._log(message)
         self._log(
-            f"当前翻译模式：{self._format_translation_mode_label()}。"
+            f"当前翻译模式：{self._format_current_translation_mode_label()}。"
+            f"本次实际模式：{self._format_translation_mode_label(effective_translation_mode)}。"
             "翻译完成后会显示图片体积、OCR 耗时、模型翻译耗时和总耗时。"
         )
         self._log("翻译阶段：准备图片和上传请求。")
-        mode_stage = self._format_translation_waiting_stage()
+        mode_stage = self._format_translation_waiting_stage(effective_translation_mode)
         self._set_status(mode_stage)
         self._log(mode_stage)
 
@@ -283,7 +296,7 @@ class ClientController:
                 screenshot=screenshot,
                 target_language=self._target_language,
                 client_version=self._client_version,
-                translation_mode=self._translation_mode,
+                translation_mode=effective_translation_mode,
             )
 
         try:
@@ -377,11 +390,12 @@ class ClientController:
         self._set_status("翻译请求失败。")
         self._log(f"翻译请求失败：{self._format_exception(exc)}")
 
-    def _begin_translation_task(self) -> int:
+    def _begin_translation_task(self, effective_translation_mode: str) -> int:
         task_token = self._next_translation_token
         self._next_translation_token += 1
         self._translation_in_progress = True
         self._active_translation_token = task_token
+        self._active_translation_mode = effective_translation_mode
         self._notify_translation_activity(True)
         return task_token
 
@@ -391,6 +405,7 @@ class ClientController:
 
         self._translation_in_progress = False
         self._active_translation_token = None
+        self._active_translation_mode = None
         self._notify_translation_activity(False)
 
     def _is_active_translation_task(self, task_token: int) -> bool:
@@ -638,20 +653,44 @@ class ClientController:
             "或更换支持视觉理解的模型。"
         )
 
-    def _format_translation_mode_label(self) -> str:
-        if self._translation_mode == "ocr_text":
+    def _format_current_translation_mode_label(self) -> str:
+        return self._format_translation_mode_label(self._translation_mode)
+
+    @staticmethod
+    def _format_translation_mode_label(translation_mode: str) -> str:
+        if translation_mode == "auto":
+            return "自动选择模式"
+        if translation_mode == "ocr_text":
             return "OCR 快速模式"
         return "视觉模型模式"
 
-    def _format_translation_waiting_stage(self) -> str:
-        if self._translation_mode == "ocr_text":
+    def _format_translation_waiting_stage(self, translation_mode: str) -> str:
+        if translation_mode == "ocr_text":
             return "翻译阶段：OCR 识别中，随后进入文本模型翻译中。"
         return "翻译阶段：视觉模型识别和翻译中。"
+
+    def _effective_translation_mode_for_screenshot(
+        self,
+        screenshot: CapturedScreenshot,
+    ) -> str:
+        if self._translation_mode != "auto":
+            return self._translation_mode
+
+        area = screenshot.width * screenshot.height
+        if (
+            area >= _AUTO_OCR_AREA_THRESHOLD
+            or screenshot.width >= _AUTO_OCR_WIDTH_THRESHOLD
+            or screenshot.height >= _AUTO_OCR_HEIGHT_THRESHOLD
+        ):
+            return "ocr_text"
+        return "vision"
 
     @staticmethod
     def _format_diagnostic_translation_mode(translation_mode: str) -> str:
         if translation_mode == "ocr_text":
             return "OCR 快速模式"
+        if translation_mode == "auto":
+            return "自动选择模式"
         return "视觉模型模式"
 
     @staticmethod

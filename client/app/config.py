@@ -33,6 +33,7 @@ TARGET_LANGUAGE_OPTIONS: dict[str, str] = {
 }
 
 TRANSLATION_MODE_OPTIONS: dict[str, str] = {
+    "auto": "自动选择（推荐）",
     "vision": "视觉模型模式",
     "ocr_text": "OCR 快速模式",
 }

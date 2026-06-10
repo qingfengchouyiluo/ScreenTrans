@@ -17,11 +17,12 @@ def test_load_config_uses_defaults(tmp_path):
     assert config.app_name == "ScreenTrans"
     assert config.backend_url == "http://127.0.0.1:8000"
     assert config.target_language == "zh-CN"
-    assert config.translation_mode == "vision"
+    assert config.translation_mode == "auto"
     assert config.help_readme_path.name == "windows-portable-readme.txt"
     assert config.help_readme_path.parent.name == "docs"
     assert config_module.DEFAULT_TARGET_LANGUAGE == "zh-CN"
     assert config_module.TARGET_LANGUAGE_OPTIONS["zh-CN"] == "简体中文"
+    assert config_module.TRANSLATION_MODE_OPTIONS["auto"] == "自动选择（推荐）"
     assert config_module.TRANSLATION_MODE_OPTIONS["ocr_text"] == "OCR 快速模式"
 
 

@@ -618,6 +618,7 @@ def test_translate_hotkey_starts_background_task_then_pins_result():
     assert messages[-4] == "正在翻译最近截图（原图）：120 x 80 px。"
     assert messages[-3] == (
         "当前翻译模式：视觉模型模式。"
+        "本次实际模式：视觉模型模式。"
         "翻译完成后会显示图片体积、OCR 耗时、模型翻译耗时和总耗时。"
     )
     assert messages[-2] == "翻译阶段：准备图片和上传请求。"
@@ -958,6 +959,61 @@ def test_translate_hotkey_uses_updated_translation_mode():
         message == "翻译阶段：OCR 识别中，随后进入文本模型翻译中。"
         for message in messages
     )
+
+
+def test_translate_hotkey_auto_mode_uses_vision_for_small_screenshot():
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=1, y=2, width=360, height=240),
+        width=360,
+        height=240,
+        png_bytes=b"png",
+    )
+    state = ClientState(latest_screenshot=screenshot)
+    messages: list[str] = []
+    translation_client = FakeTranslationClient()
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        translation_client=translation_client,
+        translation_mode="auto",
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+
+    assert translation_client.translation_modes == ["vision"]
+    assert any(
+        "当前翻译模式：自动选择模式。本次实际模式：视觉模型模式。"
+        in message
+        for message in messages
+    )
+
+
+def test_translate_hotkey_auto_mode_uses_ocr_for_large_screenshot():
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=1, y=2, width=1200, height=800),
+        width=1200,
+        height=800,
+        png_bytes=b"png",
+    )
+    state = ClientState(latest_screenshot=screenshot)
+    messages: list[str] = []
+    translation_client = FakeTranslationClient()
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        translation_client=translation_client,
+        translation_mode="auto",
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+
+    assert translation_client.translation_modes == ["ocr_text"]
+    assert any(
+        "当前翻译模式：自动选择模式。本次实际模式：OCR 快速模式。"
+        in message
+        for message in messages
+    )
+    assert "翻译阶段：OCR 识别中，随后进入文本模型翻译中。" in messages
 
 
 def test_translation_result_sink_receives_request_id():

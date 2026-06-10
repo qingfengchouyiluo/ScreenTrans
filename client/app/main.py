@@ -100,7 +100,7 @@ def run_app() -> int:
         if not controller.translation_in_progress:
             return
 
-        if controller.translation_mode == "ocr_text":
+        if controller.active_translation_mode == "ocr_text":
             message = (
                 "OCR 快速模式仍在进行中：可能慢在 OCR 识别或文本模型翻译。"
                 "可以尝试缩小截图区域，或在 API 配置里切换更快的文本翻译模型。"
@@ -118,7 +118,7 @@ def run_app() -> int:
 
     def handle_translation_activity(active: bool) -> None:
         window.set_translation_active(active)
-        if active and controller.translation_mode == "ocr_text":
+        if active and controller.active_translation_mode == "ocr_text":
             slow_translation_timer.start(15_000)
         else:
             slow_translation_timer.stop()
