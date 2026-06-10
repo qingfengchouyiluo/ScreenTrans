@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from client.app.translation.client import TranslationResult
+from client.app.translation.client import TranslationDiagnostics, TranslationResult
 
 
 MAX_TRANSLATION_HISTORY_ENTRIES = 10
@@ -22,6 +22,10 @@ class TranslationHistoryEntry:
     image_height: int
     block_count: int
     summary: str
+    provider: str = ""
+    translation_mode: str = ""
+    model: str = ""
+    total_ms: int | None = None
 
 
 def default_history_path(settings_path: Path) -> Path:
@@ -53,6 +57,12 @@ def create_translation_history_entry(
         image_height=result.image_height,
         block_count=len(result.blocks),
         summary=build_translation_summary(result),
+        provider=result.diagnostics.provider if result.diagnostics else "",
+        translation_mode=(
+            result.diagnostics.translation_mode if result.diagnostics else ""
+        ),
+        model=result.diagnostics.model if result.diagnostics else "",
+        total_ms=_history_total_ms(result.diagnostics),
     )
 
 
@@ -116,6 +126,25 @@ def _parse_history_entry(item: Any) -> TranslationHistoryEntry | None:
             image_height=int(item["image_height"]),
             block_count=int(item["block_count"]),
             summary=str(item["summary"]),
+            provider=str(item.get("provider") or ""),
+            translation_mode=str(item.get("translation_mode") or ""),
+            model=str(item.get("model") or ""),
+            total_ms=_parse_optional_int(item.get("total_ms")),
         )
     except (KeyError, TypeError, ValueError):
         return None
+
+
+def _parse_optional_int(value: Any) -> int | None:
+    if value is None:
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _history_total_ms(diagnostics: TranslationDiagnostics | None) -> int | None:
+    if diagnostics is None:
+        return None
+    return diagnostics.client_total_ms or diagnostics.backend_total_ms or None

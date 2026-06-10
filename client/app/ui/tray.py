@@ -1450,6 +1450,7 @@ class ClientMainWindow(QMainWindow):
             f"{entry.created_at} · {target_label}\n"
             f"{entry.request_id} · {entry.image_width} x {entry.image_height} px · "
             f"{entry.block_count} 个文本块\n"
+            f"{_format_history_diagnostics_line(entry)}\n"
             f"译文摘要：{entry.summary}"
         )
 
@@ -1921,5 +1922,35 @@ def _format_translation_history_entry(entry: TranslationHistoryEntry) -> str:
     return (
         f"{entry.created_at} | {entry.target_language} | {entry.request_id} | "
         f"{entry.image_width} x {entry.image_height} | "
-        f"{entry.block_count} 个文本块 | {summary}"
+        f"{entry.block_count} 个文本块 | "
+        f"{_format_history_diagnostics_line(entry)} | {summary}"
     )
+
+
+def _format_history_diagnostics_line(entry: TranslationHistoryEntry) -> str:
+    parts: list[str] = []
+    if entry.translation_mode:
+        parts.append(f"模式={_format_history_translation_mode(entry.translation_mode)}")
+    if entry.provider:
+        parts.append(f"provider={entry.provider}")
+    if entry.model:
+        parts.append(f"模型={entry.model}")
+    if entry.total_ms is not None:
+        parts.append(f"耗时={_format_history_duration(entry.total_ms)}")
+    return " · ".join(parts) if parts else "暂无诊断信息"
+
+
+def _format_history_translation_mode(translation_mode: str) -> str:
+    if translation_mode == "ocr_text":
+        return "OCR 快速模式"
+    if translation_mode == "vision":
+        return "视觉模型模式"
+    if translation_mode == "auto":
+        return "自动选择模式"
+    return translation_mode
+
+
+def _format_history_duration(total_ms: int) -> str:
+    if total_ms < 1000:
+        return f"{total_ms} ms"
+    return f"{total_ms / 1000:.1f} s"

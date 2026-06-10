@@ -452,6 +452,10 @@ def test_main_window_shows_recent_translation_history_and_copies_latest_summary(
                 image_height=80,
                 block_count=2,
                 summary="最新译文摘要",
+                provider="openai_compatible",
+                translation_mode="ocr_text",
+                model="local-text-model",
+                total_ms=1234,
             ),
             TranslationHistoryEntry(
                 created_at="2026-06-08T09:00:00+00:00",
@@ -472,6 +476,10 @@ def test_main_window_shows_recent_translation_history_and_copies_latest_summary(
         assert "request_latest" in history_text
         assert "120 x 80" in history_text
         assert "最新译文摘要" in history_text
+        assert "模式=OCR 快速模式" in history_text
+        assert "provider=openai_compatible" in history_text
+        assert "模型=local-text-model" in history_text
+        assert "耗时=1.2 s" in history_text
         assert "request_old" in history_text
 
         window.copy_latest_translation_button.click()
