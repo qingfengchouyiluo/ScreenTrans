@@ -257,6 +257,57 @@ def test_openai_compatible_provider_ocr_fast_mode_translates_text_only():
     assert result.diagnostics.block_count == 2
 
 
+def test_openai_compatible_provider_ocr_fast_mode_deduplicates_prompt_text():
+    provider, client, _ocr_engine = make_provider_with_ocr(
+        json.dumps(
+            {
+                "translations": [
+                    {"id": "ocr-1", "translated_text": "你好世界"},
+                    {"id": "ocr-3", "translated_text": "世界"},
+                ]
+            }
+        ),
+        [
+            OcrTextBlock(
+                id="ocr-1",
+                bbox=[10, 20, 40, 12],
+                text="Hello world",
+                confidence=0.88,
+            ),
+            OcrTextBlock(
+                id="ocr-2",
+                bbox=[12, 40, 42, 12],
+                text=" Hello   world ",
+                confidence=0.82,
+            ),
+            OcrTextBlock(
+                id="ocr-3",
+                bbox=[5, 60, 55, 16],
+                text="World",
+                confidence=0.77,
+            ),
+        ],
+    )
+
+    result = provider.translate_image(
+        image=make_uploaded_image(),
+        target_language="zh-CN",
+        source_language="auto",
+        translation_mode="ocr_text",
+    )
+
+    content = client.chat.completions.calls[0]["messages"][0]["content"]
+    assert '"id":"ocr-1"' in content
+    assert '"id":"ocr-2"' not in content
+    assert '"id":"ocr-3"' in content
+    assert [block.id for block in result.blocks] == ["ocr-1", "ocr-2", "ocr-3"]
+    assert [block.translated_text for block in result.blocks] == [
+        "你好世界",
+        "你好世界",
+        "世界",
+    ]
+
+
 def test_openai_compatible_provider_ocr_fast_mode_returns_zero_blocks_without_model_call():
     provider, client, _ocr_engine = make_provider_with_ocr(
         json.dumps({"translations": []}),

@@ -41,6 +41,12 @@ class JsonParseResult:
     parser_fallback_used: bool
 
 
+@dataclass(frozen=True)
+class OcrTranslationPlan:
+    prompt_blocks: list[OcrTextBlock]
+    aliases: dict[str, str]
+
+
 class OpenAICompatibleTranslationProvider:
     def __init__(
         self,
@@ -320,11 +326,12 @@ class OpenAICompatibleTranslationProvider:
                 diagnostics=diagnostics,
             )
 
+        translation_plan = _build_ocr_translation_plan(ocr_blocks)
         model_started_at = time.perf_counter()
         try:
             response = self._create_text_completion(
                 _build_text_translation_prompt(
-                    ocr_blocks=ocr_blocks,
+                    ocr_blocks=translation_plan.prompt_blocks,
                     target_language=target_language,
                     source_language=source_language,
                 )
@@ -370,7 +377,10 @@ class OpenAICompatibleTranslationProvider:
             parse_result = _parse_json_content(content)
             translated_blocks = _build_blocks_from_ocr_translations(
                 ocr_blocks,
-                _parse_text_translations(parse_result.payload),
+                _expand_ocr_translation_aliases(
+                    _parse_text_translations(parse_result.payload),
+                    translation_plan.aliases,
+                ),
             )
             parse_ms = _elapsed_ms(parse_started_at)
         except RuntimeError as first_exc:
@@ -410,7 +420,7 @@ class OpenAICompatibleTranslationProvider:
             retry_response, retry_model_call_ms = (
                 self._retry_text_response_format_error(
                     image=image,
-                    ocr_blocks=ocr_blocks,
+                    ocr_blocks=translation_plan.prompt_blocks,
                     target_language=target_language,
                     source_language=source_language,
                     first_error=first_exc,
@@ -422,7 +432,10 @@ class OpenAICompatibleTranslationProvider:
                 parse_result = _parse_json_content(content)
                 translated_blocks = _build_blocks_from_ocr_translations(
                     ocr_blocks,
-                    _parse_text_translations(parse_result.payload),
+                    _expand_ocr_translation_aliases(
+                        _parse_text_translations(parse_result.payload),
+                        translation_plan.aliases,
+                    ),
                 )
                 parse_ms += _elapsed_ms(retry_parse_started_at)
                 retry_succeeded = True
@@ -731,6 +744,41 @@ def _serialize_ocr_blocks_for_prompt(ocr_blocks: list[OcrTextBlock]) -> str:
         ensure_ascii=False,
         separators=(",", ":"),
     )
+
+
+def _build_ocr_translation_plan(ocr_blocks: list[OcrTextBlock]) -> OcrTranslationPlan:
+    seen: dict[str, str] = {}
+    prompt_blocks: list[OcrTextBlock] = []
+    aliases: dict[str, str] = {}
+    for block in ocr_blocks:
+        key = _normalize_ocr_text_for_translation(block.text)
+        if not key:
+            continue
+
+        representative_id = seen.get(key)
+        if representative_id is None:
+            representative_id = block.id
+            seen[key] = representative_id
+            prompt_blocks.append(block)
+
+        aliases[block.id] = representative_id
+
+    return OcrTranslationPlan(prompt_blocks=prompt_blocks, aliases=aliases)
+
+
+def _normalize_ocr_text_for_translation(text: str) -> str:
+    return " ".join(text.strip().split()).casefold()
+
+
+def _expand_ocr_translation_aliases(
+    translations: dict[str, str],
+    aliases: dict[str, str],
+) -> dict[str, str]:
+    expanded: dict[str, str] = {}
+    for original_id, representative_id in aliases.items():
+        if representative_id in translations:
+            expanded[original_id] = translations[representative_id]
+    return expanded
 
 
 def _format_retry_error(exc: RuntimeError) -> str:
