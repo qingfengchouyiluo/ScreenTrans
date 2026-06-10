@@ -14,6 +14,7 @@ from client.app.translation.image_optimizer import (
 
 
 DEFAULT_TRANSLATION_TIMEOUT_SECONDS = 120.0
+DEFAULT_OCR_TRANSLATION_TIMEOUT_SECONDS = 65.0
 
 
 @dataclass(frozen=True)
@@ -102,9 +103,11 @@ class TranslationApiClient:
         backend_url: str,
         http_client: httpx.Client | None = None,
         timeout_seconds: float = DEFAULT_TRANSLATION_TIMEOUT_SECONDS,
+        ocr_timeout_seconds: float = DEFAULT_OCR_TRANSLATION_TIMEOUT_SECONDS,
     ) -> None:
         self._backend_url = backend_url.rstrip("/")
         self._timeout_seconds = float(timeout_seconds)
+        self._ocr_timeout_seconds = float(ocr_timeout_seconds)
         self._http_client = http_client or httpx.Client(timeout=timeout_seconds)
 
     def translate_image(
@@ -117,6 +120,7 @@ class TranslationApiClient:
         total_started_at = time.perf_counter()
         upload_image = prepare_translation_upload(screenshot)
         http_started_at = time.perf_counter()
+        request_timeout = self._timeout_for_translation_mode(translation_mode)
         try:
             response = self._http_client.post(
                 f"{self._backend_url}/v1/translate-image",
@@ -134,13 +138,15 @@ class TranslationApiClient:
                     "client_version": client_version,
                     "translation_mode": translation_mode,
                 },
+                timeout=request_timeout,
             )
             http_ms = _elapsed_ms(http_started_at)
         except httpx.TimeoutException as exc:
             raise RuntimeError(
-                f"翻译请求超过 {self._format_timeout_seconds()} 秒仍未完成。"
-                "后端已经连接，但上游模型或 API 可能响应较慢。"
-                "可以尝试截取更小的区域，或稍后重试。"
+                self._format_translation_timeout_message(
+                    translation_mode,
+                    request_timeout,
+                )
             ) from exc
         except httpx.RequestError as exc:
             raise RuntimeError(
@@ -188,10 +194,36 @@ class TranslationApiClient:
 
         return _parse_backend_health(response.json())
 
-    def _format_timeout_seconds(self) -> str:
-        if self._timeout_seconds.is_integer():
-            return str(int(self._timeout_seconds))
-        return str(self._timeout_seconds)
+    def _timeout_for_translation_mode(self, translation_mode: str) -> float:
+        if translation_mode == "ocr_text":
+            return self._ocr_timeout_seconds
+        return self._timeout_seconds
+
+    def _format_translation_timeout_message(
+        self,
+        translation_mode: str,
+        timeout_seconds: float,
+    ) -> str:
+        timeout_label = self._format_timeout_seconds(timeout_seconds)
+        if translation_mode == "ocr_text":
+            return (
+                f"OCR 快速模式超过 {timeout_label} 秒仍未完成。"
+                "后端已经连接，但可能慢在 OCR 识别、文本模型翻译或中转服务。"
+                "可以取消当前任务、缩小截图区域，或在 API 配置里切换更快的文本翻译模型。"
+            )
+
+        return (
+            f"翻译请求超过 {timeout_label} 秒仍未完成。"
+            "后端已经连接，但上游模型或 API 可能响应较慢。"
+            "可以尝试截取更小的区域，或稍后重试。"
+        )
+
+    @staticmethod
+    def _format_timeout_seconds(timeout_seconds: float) -> str:
+        value = float(timeout_seconds)
+        if value.is_integer():
+            return str(int(value))
+        return str(value)
 
 
 def _parse_translation_result(payload: dict) -> TranslationResult:

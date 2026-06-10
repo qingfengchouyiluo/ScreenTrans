@@ -80,6 +80,7 @@ def test_translation_api_client_uploads_screenshot_and_parses_blocks():
     )
 
     assert requests[0].url == "http://127.0.0.1:8000/v1/translate-image"
+    assert requests[0].extensions["timeout"]["read"] == 120.0
     assert result.request_id == "mock_123"
     assert result.image_width == 120
     assert result.image_height == 80
@@ -154,6 +155,7 @@ def test_translation_api_client_sends_translation_mode_and_parses_ocr_diagnostic
     )
 
     assert requests[0].url == "http://127.0.0.1:8000/v1/translate-image"
+    assert requests[0].extensions["timeout"]["read"] == 65.0
     assert result.request_id == "openai_compatible_ocr_123"
     assert result.diagnostics is not None
     assert result.diagnostics.translation_mode == "ocr_text"
@@ -401,8 +403,40 @@ def test_translation_api_client_raises_clear_error_for_translation_timeout():
     assert "上游模型或 API 可能响应较慢" in message
 
 
+def test_translation_api_client_raises_mode_specific_error_for_ocr_timeout():
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.extensions["timeout"]["read"] == 10.0
+        raise httpx.ReadTimeout("timed out", request=request)
+
+    api_client = TranslationApiClient(
+        backend_url="http://127.0.0.1:8000/",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+        ocr_timeout_seconds=10,
+    )
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=0, y=0, width=1, height=1),
+        width=1,
+        height=1,
+        png_bytes=b"fake-png",
+    )
+
+    with pytest.raises(RuntimeError) as exc_info:
+        api_client.translate_image(
+            screenshot=screenshot,
+            target_language="en",
+            client_version="0.1.0",
+            translation_mode="ocr_text",
+        )
+
+    message = str(exc_info.value)
+    assert "OCR 快速模式超过 10 秒仍未完成" in message
+    assert "可能慢在 OCR 识别、文本模型翻译或中转服务" in message
+    assert "切换更快的文本翻译模型" in message
+
+
 def test_translation_api_client_default_timeout_supports_slow_vision_models():
     assert client_module.DEFAULT_TRANSLATION_TIMEOUT_SECONDS == 120.0
+    assert client_module.DEFAULT_OCR_TRANSLATION_TIMEOUT_SECONDS == 65.0
 
 
 def test_translation_api_client_raises_clear_error_for_malformed_success_payload():
