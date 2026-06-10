@@ -292,10 +292,8 @@ class ClientController:
         self._log(mode_stage)
 
         def run_translation() -> TranslationResult:
-            return self._translation_client.translate_image(
+            return self._translate_with_optional_auto_fallback(
                 screenshot=screenshot,
-                target_language=self._target_language,
-                client_version=self._client_version,
                 translation_mode=effective_translation_mode,
             )
 
@@ -306,6 +304,7 @@ class ClientController:
                     task_token,
                     screenshot,
                     result,
+                    effective_translation_mode,
                 ),
                 lambda exc: self._handle_translation_failure(task_token, exc),
             )
@@ -321,11 +320,13 @@ class ClientController:
         task_token: int,
         screenshot: CapturedScreenshot,
         result: TranslationResult,
+        requested_translation_mode: str,
     ) -> None:
         if not self._is_active_translation_task(task_token):
             return
 
         try:
+            self._log_auto_fallback_if_used(requested_translation_mode, result)
             self._record_translation_result(screenshot, result)
         finally:
             self._finish_translation_task(task_token)
@@ -428,6 +429,78 @@ class ClientController:
         except Exception as exc:
             logger.warning("Unable to cancel translation task callback: %s", exc)
             self._log(f"取消后台翻译回调失败：{exc}")
+
+    def _translate_with_optional_auto_fallback(
+        self,
+        *,
+        screenshot: CapturedScreenshot,
+        translation_mode: str,
+    ) -> TranslationResult:
+        try:
+            result = self._request_translation(screenshot, translation_mode)
+        except Exception as exc:
+            if self._should_auto_fallback_to_vision(translation_mode, exc):
+                return self._request_translation(screenshot, "vision")
+            raise
+
+        if self._should_auto_fallback_empty_ocr_result(translation_mode, result):
+            return self._request_translation(screenshot, "vision")
+
+        return result
+
+    def _request_translation(
+        self,
+        screenshot: CapturedScreenshot,
+        translation_mode: str,
+    ) -> TranslationResult:
+        return self._translation_client.translate_image(
+            screenshot=screenshot,
+            target_language=self._target_language,
+            client_version=self._client_version,
+            translation_mode=translation_mode,
+        )
+
+    def _should_auto_fallback_to_vision(
+        self,
+        translation_mode: str,
+        exc: Exception,
+    ) -> bool:
+        if self._translation_mode != "auto" or translation_mode != "ocr_text":
+            return False
+
+        message = str(exc)
+        return (
+            "OCR 快速模式不可用" in message
+            or "Windows OCR 没有可用语言包" in message
+            or "ocr_unavailable" in message
+        )
+
+    def _should_auto_fallback_empty_ocr_result(
+        self,
+        translation_mode: str,
+        result: TranslationResult,
+    ) -> bool:
+        if self._translation_mode != "auto" or translation_mode != "ocr_text":
+            return False
+        if result.blocks:
+            return False
+
+        diagnostics = result.diagnostics
+        return diagnostics is not None and diagnostics.translation_mode == "ocr_text"
+
+    def _log_auto_fallback_if_used(
+        self,
+        requested_translation_mode: str,
+        result: TranslationResult,
+    ) -> None:
+        diagnostics = result.diagnostics
+        if (
+            self._translation_mode == "auto"
+            and requested_translation_mode == "ocr_text"
+            and diagnostics is not None
+            and diagnostics.translation_mode == "vision"
+        ):
+            self._log("自动模式兜底：OCR 快速模式未得到可用结果，已改用视觉模型完成。")
 
     def _clear_active_selection(self) -> None:
         self._active_selection = None

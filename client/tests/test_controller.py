@@ -189,6 +189,26 @@ class DiagnosticTranslationClient(FakeTranslationClient):
         )
 
 
+class SequenceTranslationClient(FakeTranslationClient):
+    def __init__(self, outcomes: list[TranslationResult | Exception]) -> None:
+        super().__init__()
+        self._outcomes = outcomes
+
+    def translate_image(
+        self,
+        screenshot: CapturedScreenshot,
+        target_language: str,
+        client_version: str,
+        translation_mode: str = "vision",
+    ) -> TranslationResult:
+        self.calls.append((screenshot, target_language, client_version))
+        self.translation_modes.append(translation_mode)
+        outcome = self._outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+
 class QueuedTranslationTaskRunner:
     def __init__(self) -> None:
         self.jobs: list[
@@ -1014,6 +1034,141 @@ def test_translate_hotkey_auto_mode_uses_ocr_for_large_screenshot():
         for message in messages
     )
     assert "翻译阶段：OCR 识别中，随后进入文本模型翻译中。" in messages
+
+
+def test_translate_hotkey_auto_mode_falls_back_to_vision_for_empty_ocr_result():
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=1, y=2, width=1200, height=800),
+        width=1200,
+        height=800,
+        png_bytes=b"png",
+    )
+    ocr_result = TranslationResult(
+        request_id="ocr_empty",
+        source_language="auto",
+        target_language="zh-CN",
+        image_width=1200,
+        image_height=800,
+        blocks=[],
+        diagnostics=TranslationDiagnostics(
+            provider="openai_compatible",
+            model="local-text-model",
+            real_api=True,
+            image_width=1200,
+            image_height=800,
+            block_count=0,
+            parser_fallback_used=False,
+            parser_mode="ocr_no_text",
+            translation_mode="ocr_text",
+            zero_blocks=True,
+        ),
+    )
+    vision_result = TranslationResult(
+        request_id="vision_success",
+        source_language="auto",
+        target_language="zh-CN",
+        image_width=1200,
+        image_height=800,
+        blocks=[
+            TranslationBlock(
+                id="block-1",
+                bbox=[10, 20, 80, 24],
+                source_text="Hello",
+                translated_text="你好",
+                confidence=0.99,
+            )
+        ],
+        diagnostics=TranslationDiagnostics(
+            provider="openai_compatible",
+            model="local-vision-model",
+            real_api=True,
+            image_width=1200,
+            image_height=800,
+            block_count=1,
+            parser_fallback_used=False,
+            parser_mode="strict_json",
+            translation_mode="vision",
+            zero_blocks=False,
+        ),
+    )
+    state = ClientState(latest_screenshot=screenshot)
+    messages: list[str] = []
+    translation_client = SequenceTranslationClient([ocr_result, vision_result])
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        translation_client=translation_client,
+        translation_mode="auto",
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+
+    assert translation_client.translation_modes == ["ocr_text", "vision"]
+    assert state.latest_translation_request_id == "vision_success"
+    assert (
+        "自动模式兜底：OCR 快速模式未得到可用结果，已改用视觉模型完成。"
+        in messages
+    )
+
+
+def test_translate_hotkey_auto_mode_falls_back_to_vision_when_ocr_unavailable():
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=1, y=2, width=1200, height=800),
+        width=1200,
+        height=800,
+        png_bytes=b"png",
+    )
+    vision_result = TranslationResult(
+        request_id="vision_success",
+        source_language="auto",
+        target_language="zh-CN",
+        image_width=1200,
+        image_height=800,
+        blocks=[
+            TranslationBlock(
+                id="block-1",
+                bbox=[10, 20, 80, 24],
+                source_text="Hello",
+                translated_text="你好",
+                confidence=0.99,
+            )
+        ],
+        diagnostics=TranslationDiagnostics(
+            provider="openai_compatible",
+            model="local-vision-model",
+            real_api=True,
+            image_width=1200,
+            image_height=800,
+            block_count=1,
+            parser_fallback_used=False,
+            parser_mode="strict_json",
+            translation_mode="vision",
+            zero_blocks=False,
+        ),
+    )
+    state = ClientState(latest_screenshot=screenshot)
+    messages: list[str] = []
+    translation_client = SequenceTranslationClient(
+        [
+            RuntimeError("OCR 快速模式不可用：当前后端缺少 Windows OCR 运行库。"),
+            vision_result,
+        ]
+    )
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        translation_client=translation_client,
+        translation_mode="auto",
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+
+    assert translation_client.translation_modes == ["ocr_text", "vision"]
+    assert state.latest_translation_request_id == "vision_success"
+    assert (
+        "自动模式兜底：OCR 快速模式未得到可用结果，已改用视觉模型完成。"
+        in messages
+    )
 
 
 def test_translation_result_sink_receives_request_id():
