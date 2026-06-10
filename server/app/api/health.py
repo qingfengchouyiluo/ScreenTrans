@@ -21,6 +21,12 @@ def health(request: Request) -> dict[str, object]:
         "openai_compatible_effective_text_model": (
             config.openai_compatible_text_model or config.openai_compatible_model or ""
         ),
+        "openai_compatible_text_timeout_seconds": (
+            config.openai_compatible_text_timeout_seconds
+        ),
+        "openai_compatible_text_retry_enabled": (
+            config.openai_compatible_text_retry_enabled
+        ),
     }
 
 

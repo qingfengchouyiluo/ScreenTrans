@@ -199,7 +199,9 @@ def run_app() -> int:
             "后端已连接："
             f"provider={health.provider}；真实 API={real_api}；"
             f"配置={configured}；模型={health.openai_compatible_model or '无'}。"
-            f"文本模型={health.openai_compatible_effective_text_model or '无'}。"
+            f"文本模型={health.openai_compatible_effective_text_model or '无'}；"
+            f"文本超时={health.openai_compatible_text_timeout_seconds:g} 秒；"
+            f"文本重试={'开启' if health.openai_compatible_text_retry_enabled else '关闭'}。"
         )
 
     def handle_api_config_save(local_config) -> None:

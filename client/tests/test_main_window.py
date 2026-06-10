@@ -210,6 +210,8 @@ def test_main_window_home_status_cards_update_from_backend_health(tmp_path):
             base_url="http://127.0.0.1:8317/v1",
             model="test-vision-model",
             text_model="test-text-model",
+            text_timeout_seconds=18.5,
+            text_retry_enabled=True,
             provider_configured=True,
         )
         window.set_last_request_id("openai_compatible_123")
@@ -228,6 +230,8 @@ def test_main_window_home_status_cards_update_from_backend_health(tmp_path):
         assert window.provider_label.text() == "openai_compatible"
         assert window.real_api_label.text() == "是"
         assert window.request_id_label.text() == "openai_compatible_123"
+        assert window.active_text_timeout_label.text() == "18.5 秒"
+        assert window.active_text_retry_label.text() == "开启"
     finally:
         window.close()
         app.processEvents()
@@ -883,6 +887,8 @@ def test_main_window_uses_chinese_interface_text(tmp_path):
             base_url="http://127.0.0.1:8317/v1",
             model="test-vision-model",
             text_model="test-text-model",
+            text_timeout_seconds=18.5,
+            text_retry_enabled=True,
             provider_configured=True,
         )
         window.set_last_request_id("openai_compatible_123")
@@ -893,6 +899,8 @@ def test_main_window_uses_chinese_interface_text(tmp_path):
         assert window.active_base_url_label.text() == "http://127.0.0.1:8317/v1"
         assert window.active_model_label.text() == "test-vision-model"
         assert window.active_text_model_label.text() == "test-text-model"
+        assert window.active_text_timeout_label.text() == "18.5 秒"
+        assert window.active_text_retry_label.text() == "开启"
         assert window.provider_configured_label.text() == "完整"
         assert window.request_id_label.text() == "openai_compatible_123"
         assert "已连接真实 API" in window.setup_status_label.text()
@@ -906,6 +914,8 @@ def test_main_window_uses_chinese_interface_text(tmp_path):
             "当前模型：",
             "当前视觉模型：",
             "当前文本模型：",
+            "文本超时：",
+            "文本重试：",
             "服务配置：",
             "请求 ID：",
         ]
@@ -917,6 +927,8 @@ def test_main_window_uses_chinese_interface_text(tmp_path):
             window.active_base_url_label,
             window.active_model_label,
             window.active_text_model_label,
+            window.active_text_timeout_label,
+            window.active_text_retry_label,
             window.provider_configured_label,
             window.request_id_label,
         ]

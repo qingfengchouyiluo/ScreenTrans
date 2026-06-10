@@ -128,6 +128,8 @@ class ClientMainWindow(QMainWindow):
         self.active_base_url_label = QLabel("检查中...")
         self.active_model_label = QLabel("检查中...")
         self.active_text_model_label = QLabel("检查中...")
+        self.active_text_timeout_label = QLabel("检查中...")
+        self.active_text_retry_label = QLabel("检查中...")
         self.provider_configured_label = QLabel("检查中...")
         self.request_id_label = QLabel("无")
         self.home_language_value_label = QLabel(self._current_target_language_label())
@@ -280,6 +282,8 @@ class ClientMainWindow(QMainWindow):
         backend_status_layout.addRow("当前 Base URL", self.active_base_url_label)
         backend_status_layout.addRow("当前视觉模型", self.active_model_label)
         backend_status_layout.addRow("当前文本模型", self.active_text_model_label)
+        backend_status_layout.addRow("文本超时", self.active_text_timeout_label)
+        backend_status_layout.addRow("文本重试", self.active_text_retry_label)
         backend_status_layout.addRow(
             "服务配置",
             self.provider_configured_label,
@@ -391,6 +395,8 @@ class ClientMainWindow(QMainWindow):
         base_url: str = "",
         model: str = "",
         text_model: str = "",
+        text_timeout_seconds: float | None = None,
+        text_retry_enabled: bool | None = None,
         provider_configured: bool | None = None,
     ) -> None:
         self.connection_label.setText("已连接")
@@ -415,6 +421,12 @@ class ClientMainWindow(QMainWindow):
             self.active_text_model_label.setText(text_model)
         else:
             self.active_text_model_label.setText(model or "无")
+        if text_timeout_seconds is not None:
+            self.active_text_timeout_label.setText(
+                f"{self._format_seconds(text_timeout_seconds)} 秒"
+            )
+        if text_retry_enabled is not None:
+            self.active_text_retry_label.setText("开启" if text_retry_enabled else "关闭")
         if provider_configured is not None:
             configured = "完整" if provider_configured else "不完整"
             self.provider_configured_label.setText(configured)
@@ -437,6 +449,8 @@ class ClientMainWindow(QMainWindow):
         self.active_base_url_label.setText("不可用")
         self.active_model_label.setText("不可用")
         self.active_text_model_label.setText("不可用")
+        self.active_text_timeout_label.setText("不可用")
+        self.active_text_retry_label.setText("不可用")
         self.provider_configured_label.setText("不可用")
         self.setup_status_label.setText(
             "后端未连接。请通过 Start ScreenTrans.bat 启动软件，"
@@ -451,6 +465,8 @@ class ClientMainWindow(QMainWindow):
             base_url=health.openai_compatible_base_url,
             model=health.openai_compatible_model,
             text_model=health.openai_compatible_effective_text_model,
+            text_timeout_seconds=health.openai_compatible_text_timeout_seconds,
+            text_retry_enabled=health.openai_compatible_text_retry_enabled,
             provider_configured=health.provider_configured,
         )
 

@@ -19,6 +19,8 @@ def test_health_endpoint_returns_backend_status():
     assert response.json()["openai_compatible_model"] == ""
     assert response.json()["openai_compatible_text_model"] == ""
     assert response.json()["openai_compatible_effective_text_model"] == ""
+    assert response.json()["openai_compatible_text_timeout_seconds"] == 30.0
+    assert response.json()["openai_compatible_text_retry_enabled"] is False
 
 
 def test_health_endpoint_returns_openai_compatible_metadata_without_api_key():
@@ -36,6 +38,8 @@ def test_health_endpoint_returns_openai_compatible_metadata_without_api_key():
                 openai_compatible_api_key="local-file-key",
                 openai_compatible_model="local-file-model",
                 openai_compatible_text_model="local-text-model",
+                openai_compatible_text_timeout_seconds=18.5,
+                openai_compatible_text_retry_enabled=True,
             )
         )
     )
@@ -51,4 +55,6 @@ def test_health_endpoint_returns_openai_compatible_metadata_without_api_key():
     assert payload["openai_compatible_model"] == "local-file-model"
     assert payload["openai_compatible_text_model"] == "local-text-model"
     assert payload["openai_compatible_effective_text_model"] == "local-text-model"
+    assert payload["openai_compatible_text_timeout_seconds"] == 18.5
+    assert payload["openai_compatible_text_retry_enabled"] is True
     assert "api_key" not in payload

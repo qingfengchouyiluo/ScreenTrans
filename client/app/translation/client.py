@@ -83,6 +83,8 @@ class BackendHealth:
     openai_compatible_model: str = ""
     openai_compatible_text_model: str = ""
     openai_compatible_effective_text_model: str = ""
+    openai_compatible_text_timeout_seconds: float = 30.0
+    openai_compatible_text_retry_enabled: bool = False
 
 
 class ScreenshotTranslationClient(Protocol):
@@ -319,6 +321,12 @@ def _parse_backend_health(payload: dict) -> BackendHealth:
         ),
         openai_compatible_effective_text_model=str(
             payload.get("openai_compatible_effective_text_model") or ""
+        ),
+        openai_compatible_text_timeout_seconds=float(
+            payload.get("openai_compatible_text_timeout_seconds") or 30.0
+        ),
+        openai_compatible_text_retry_enabled=bool(
+            payload.get("openai_compatible_text_retry_enabled", False)
         ),
     )
 

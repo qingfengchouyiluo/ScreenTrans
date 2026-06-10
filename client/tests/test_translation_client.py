@@ -486,6 +486,8 @@ def test_translation_api_client_reads_backend_health_provider():
                 "openai_compatible_model": "local-file-model",
                 "openai_compatible_text_model": "local-text-model",
                 "openai_compatible_effective_text_model": "local-text-model",
+                "openai_compatible_text_timeout_seconds": 18.5,
+                "openai_compatible_text_retry_enabled": True,
             },
         )
 
@@ -505,6 +507,8 @@ def test_translation_api_client_reads_backend_health_provider():
     assert health.openai_compatible_model == "local-file-model"
     assert health.openai_compatible_text_model == "local-text-model"
     assert health.openai_compatible_effective_text_model == "local-text-model"
+    assert health.openai_compatible_text_timeout_seconds == 18.5
+    assert health.openai_compatible_text_retry_enabled is True
 
 
 def test_translation_api_client_raises_clear_error_for_health_connection_failure():
