@@ -260,9 +260,15 @@ def test_main_window_home_quick_actions_are_clear_and_operable(tmp_path):
         assert window.home_capture_button.text() == "开始截图"
         assert window.home_pin_button.text() == "固定贴图"
         assert window.home_translate_button.text() == "立即翻译"
+        assert window.home_copy_log_button.text() == "复制日志"
         assert window.home_cancel_translation_button.text() == "取消翻译"
         assert not window.home_cancel_translation_button.isEnabled()
         assert window.home_settings_button.text() == "配置设置"
+        window.set_status_message("正在翻译测试。")
+        window.record_system_message("测试日志内容。")
+        window.home_copy_log_button.click()
+        assert "当前状态：正在翻译测试。" in QApplication.clipboard().text()
+        assert "测试日志内容。" in QApplication.clipboard().text()
 
         window.home_capture_button.click()
         window.home_pin_button.click()
@@ -852,6 +858,7 @@ def test_main_window_uses_chinese_interface_text(tmp_path):
             "保存 API 配置",
             "测试后端",
             "复制配置路径",
+            "复制日志",
             "打开使用说明",
             "隐藏",
         }.issubset(button_texts)

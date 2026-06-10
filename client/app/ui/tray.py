@@ -541,6 +541,16 @@ class ClientMainWindow(QMainWindow):
         timestamp = datetime.now().strftime("%H:%M:%S")
         self.event_log.append(f"[{timestamp}] {message}")
 
+    def copy_event_log_to_clipboard(self) -> None:
+        log_text = self.event_log.toPlainText().strip()
+        status_text = self.status_label.text().strip()
+        copied_text = (
+            f"当前状态：{status_text or '无'}\n\n"
+            f"运行日志：\n{log_text or '暂无日志。'}"
+        )
+        self._set_clipboard_text(copied_text)
+        self.record_system_message("已复制运行日志。")
+
     def _target_language_index_changed(self, _index: int) -> None:
         self.home_language_value_label.setText(self._current_target_language_label())
         self._refresh_home_current_state_summary()
@@ -1049,6 +1059,9 @@ class ClientMainWindow(QMainWindow):
     def _build_home_activity_card(self) -> QWidget:
         title_label = QLabel("运行日志")
         title_label.setObjectName("CardTitle")
+        self.home_copy_log_button = QPushButton("复制日志")
+        self.home_copy_log_button.setProperty("commandButton", True)
+        self.home_copy_log_button.clicked.connect(self.copy_event_log_to_clipboard)
         self.home_cancel_translation_button = QPushButton("取消翻译")
         self.home_cancel_translation_button.setProperty("commandButton", True)
         self.home_cancel_translation_button.setEnabled(False)
@@ -1061,6 +1074,7 @@ class ClientMainWindow(QMainWindow):
         header_layout.setSpacing(8)
         header_layout.addWidget(title_label)
         header_layout.addStretch()
+        header_layout.addWidget(self.home_copy_log_button)
         header_layout.addWidget(self.home_cancel_translation_button)
 
         layout = QVBoxLayout()
