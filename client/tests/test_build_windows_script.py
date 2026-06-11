@@ -89,6 +89,18 @@ def test_portable_readme_uses_current_launcher_names():
     assert "ScreenshotTranslator.exe" not in content
 
 
+def test_portable_readme_describes_auto_api_reload():
+    content = PORTABLE_README.read_text(encoding="utf-8")
+
+    assert "保存后后端通常会自动重新加载配置" in content
+    assert "测试后端" in content
+    assert "测试 API" in content
+    assert "复制诊断信息" in content
+    assert "清空日志" in content
+    assert "关闭软件，再重新双击 Start ScreenTrans.bat" not in content
+    assert "保存并重启" not in content
+
+
 def _run_build_windows(*args: str) -> subprocess.CompletedProcess[str]:
     powershell = shutil.which("powershell") or shutil.which("pwsh")
     assert powershell is not None
