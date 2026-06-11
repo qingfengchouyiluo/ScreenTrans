@@ -79,6 +79,39 @@ class OpenAICompatibleTranslationProvider:
             source_language=source_language,
         )
 
+    def check_connection(self) -> dict[str, object]:
+        started_at = time.perf_counter()
+        try:
+            response = self._create_text_completion(_build_provider_check_prompt())
+            content = _extract_response_content(response)
+            parse_result = _parse_json_content(content)
+        except Exception as exc:
+            return {
+                "ok": False,
+                "provider": "openai_compatible",
+                "real_api": True,
+                "base_url": self._config.base_url,
+                "model": self._config.effective_text_model,
+                "elapsed_ms": _elapsed_ms(started_at),
+                "message": _sanitize_provider_check_message(
+                    _format_provider_check_error(exc),
+                    self._config,
+                ),
+                "error_type": _classify_provider_check_error(exc),
+            }
+
+        return {
+            "ok": True,
+            "provider": "openai_compatible",
+            "real_api": True,
+            "base_url": self._config.base_url,
+            "model": self._config.effective_text_model,
+            "elapsed_ms": _elapsed_ms(started_at),
+            "message": "OpenAI 兼容接口测试通过。",
+            "error_type": None,
+            "parser_mode": parse_result.parser_mode,
+        }
+
     def _translate_image_with_vision(
         self,
         image: UploadedImage,
@@ -739,6 +772,13 @@ def _build_text_translation_retry_prompt(
     )
 
 
+def _build_provider_check_prompt() -> str:
+    return (
+        "ScreenTrans provider check. Return strict JSON only, no Markdown. "
+        'Schema: {"ok":true}.'
+    )
+
+
 def _serialize_ocr_blocks_for_prompt(ocr_blocks: list[OcrTextBlock]) -> str:
     return json.dumps(
         [
@@ -1322,3 +1362,25 @@ def _format_openai_request_error(exc: Exception) -> RuntimeError:
         "和中转服务状态。"
         f"{detail_suffix}"
     )
+
+
+def _classify_provider_check_error(exc: Exception) -> str:
+    if isinstance(exc, RuntimeError):
+        return _classify_response_format_error(exc)
+    return _classify_openai_request_error(exc)
+
+
+def _format_provider_check_error(exc: Exception) -> str:
+    if isinstance(exc, RuntimeError):
+        return str(exc)
+    return str(_format_openai_request_error(exc))
+
+
+def _sanitize_provider_check_message(
+    message: str,
+    config: OpenAICompatibleProviderConfig,
+) -> str:
+    sanitized = message
+    if config.api_key:
+        sanitized = sanitized.replace(config.api_key, "[已隐藏]")
+    return sanitized

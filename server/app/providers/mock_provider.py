@@ -11,6 +11,18 @@ from server.app.services.image_validation import UploadedImage
 
 
 class MockTranslationProvider:
+    def check_connection(self) -> dict[str, object]:
+        return {
+            "ok": True,
+            "provider": "mock",
+            "real_api": False,
+            "base_url": "",
+            "model": "mock",
+            "elapsed_ms": 0,
+            "message": "当前使用模拟翻译 provider，后端可用，但不会调用真实 API。",
+            "error_type": None,
+        }
+
     def translate_image(
         self,
         image: UploadedImage,

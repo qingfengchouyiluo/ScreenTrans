@@ -94,8 +94,10 @@ def test_main_window_emits_api_config_save_and_backend_test_signals(tmp_path):
     window = ClientMainWindow(config)
     saved_configs: list[LocalServerConfig] = []
     backend_tests: list[bool] = []
+    provider_checks: list[bool] = []
     window.api_config_save_requested.connect(saved_configs.append)
     window.backend_test_requested.connect(lambda: backend_tests.append(True))
+    window.provider_check_requested.connect(lambda: provider_checks.append(True))
 
     try:
         provider_index = window.api_provider_combo.findData("openai_compatible")
@@ -112,6 +114,7 @@ def test_main_window_emits_api_config_save_and_backend_test_signals(tmp_path):
 
         window.save_api_config_button.click()
         window.test_backend_button.click()
+        window.test_provider_button.click()
 
         assert saved_configs == [
             LocalServerConfig(
@@ -125,6 +128,7 @@ def test_main_window_emits_api_config_save_and_backend_test_signals(tmp_path):
             )
         ]
         assert backend_tests == [True]
+        assert provider_checks == [True]
     finally:
         window.close()
         app.processEvents()

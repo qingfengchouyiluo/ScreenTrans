@@ -517,6 +517,43 @@ def test_translation_api_client_reads_backend_health_provider():
     assert health.openai_compatible_text_retry_enabled is True
 
 
+def test_translation_api_client_reads_provider_check_result_without_secret():
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "ok": True,
+                "provider": "openai_compatible",
+                "real_api": True,
+                "base_url": "http://127.0.0.1:8317/v1",
+                "model": "local-text-model",
+                "elapsed_ms": 42,
+                "message": "OpenAI 兼容接口测试通过。",
+                "error_type": None,
+            },
+        )
+
+    api_client = TranslationApiClient(
+        backend_url="http://127.0.0.1:8000/",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+
+    result = api_client.check_provider()
+
+    assert requests[0].url == "http://127.0.0.1:8000/health/provider-check"
+    assert result.ok is True
+    assert result.provider == "openai_compatible"
+    assert result.real_api is True
+    assert result.base_url == "http://127.0.0.1:8317/v1"
+    assert result.model == "local-text-model"
+    assert result.elapsed_ms == 42
+    assert result.message == "OpenAI 兼容接口测试通过。"
+    assert result.error_type is None
+
+
 def test_translation_api_client_raises_clear_error_for_health_connection_failure():
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("connection refused", request=request)

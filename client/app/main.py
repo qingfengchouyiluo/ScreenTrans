@@ -222,6 +222,32 @@ def run_app() -> int:
             f"文本重试={'开启' if health.openai_compatible_text_retry_enabled else '关闭'}。"
         )
 
+    def handle_provider_check() -> None:
+        window.set_status_message("正在测试 API 连接...")
+        window.record_system_message("正在测试 API 连接，请稍候。")
+        try:
+            result = translation_client.check_provider()
+        except Exception as exc:
+            logger.exception("Provider check failed")
+            window.set_status_message("API 自检失败。")
+            window.record_system_message(f"API 自检失败：{exc}")
+            return
+
+        status = "通过" if result.ok else "失败"
+        detail_parts = [
+            f"provider={result.provider}",
+            f"真实 API={'是' if result.real_api else '否'}",
+            f"模型={result.model or '无'}",
+            f"耗时={result.elapsed_ms} ms",
+        ]
+        if result.base_url:
+            detail_parts.append(f"Base URL={result.base_url}")
+        if result.error_type:
+            detail_parts.append(f"错误类型={result.error_type}")
+        message = f"API 自检{status}：{'；'.join(detail_parts)}。{result.message}"
+        window.set_status_message(message)
+        window.record_system_message(message)
+
     def handle_api_config_save(local_config) -> None:
         try:
             save_local_server_config(config.local_server_config_path, local_config)
@@ -273,6 +299,7 @@ def run_app() -> int:
     window.translation_speed_changed.connect(handle_translation_speed_changed)
     window.api_config_save_requested.connect(handle_api_config_save)
     window.backend_test_requested.connect(refresh_backend_health)
+    window.provider_check_requested.connect(handle_provider_check)
     window.readme_open_requested.connect(handle_readme_open)
     window.capture_requested.connect(
         lambda: controller.handle_hotkey_action(HotkeyAction.CAPTURE)

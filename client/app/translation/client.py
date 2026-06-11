@@ -90,6 +90,18 @@ class BackendHealth:
     openai_compatible_text_retry_enabled: bool = False
 
 
+@dataclass(frozen=True)
+class ProviderCheckResult:
+    ok: bool
+    provider: str
+    real_api: bool
+    base_url: str
+    model: str
+    elapsed_ms: int
+    message: str
+    error_type: str | None = None
+
+
 class ScreenshotTranslationClient(Protocol):
     def translate_image(
         self,
@@ -100,6 +112,8 @@ class ScreenshotTranslationClient(Protocol):
     ) -> TranslationResult: ...
 
     def get_backend_health(self) -> BackendHealth: ...
+
+    def check_provider(self) -> ProviderCheckResult: ...
 
 
 class TranslationApiClient:
@@ -198,6 +212,35 @@ class TranslationApiClient:
             )
 
         return _parse_backend_health(response.json())
+
+    def check_provider(self) -> ProviderCheckResult:
+        try:
+            response = self._http_client.get(
+                f"{self._backend_url}/health/provider-check",
+                timeout=20.0,
+            )
+        except httpx.RequestError as exc:
+            raise RuntimeError(
+                "无法连接后端 API 自检接口 "
+                f"{self._backend_url}/health/provider-check。"
+                "请先启动后端再重试。"
+                f"详情：{exc}"
+            ) from exc
+
+        if response.status_code >= 400:
+            raise RuntimeError(
+                f"后端 API 自检失败，状态码 {response.status_code}："
+                f"{response.text}"
+            )
+
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise RuntimeError(
+                "后端 API 自检返回格式错误：响应不是有效 JSON。"
+            ) from exc
+
+        return _parse_provider_check_result(payload)
 
     def _timeout_for_translation_mode(self, translation_mode: str) -> float:
         if translation_mode == "ocr_text":
@@ -335,6 +378,26 @@ def _parse_backend_health(payload: dict) -> BackendHealth:
             payload.get("openai_compatible_text_retry_enabled", False)
         ),
     )
+
+
+def _parse_provider_check_result(payload: dict) -> ProviderCheckResult:
+    try:
+        error_type = payload.get("error_type")
+        return ProviderCheckResult(
+            ok=bool(payload["ok"]),
+            provider=str(payload["provider"]),
+            real_api=bool(payload.get("real_api", False)),
+            base_url=str(payload.get("base_url") or ""),
+            model=str(payload.get("model") or ""),
+            elapsed_ms=int(payload.get("elapsed_ms") or 0),
+            message=str(payload.get("message") or ""),
+            error_type=None if error_type is None else str(error_type),
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        field = _format_payload_error_field(exc)
+        raise RuntimeError(
+            f"后端 API 自检返回格式错误：缺少或无法解析字段 {field}。"
+        ) from exc
 
 
 def _format_error_response(response: httpx.Response) -> str:

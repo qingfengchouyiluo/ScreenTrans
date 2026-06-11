@@ -202,6 +202,48 @@ def test_openai_compatible_provider_sends_image_and_parses_json_blocks():
     assert result.diagnostics.retry_model_call_ms is None
 
 
+def test_openai_compatible_provider_check_connection_uses_text_model_without_key():
+    provider, client, _ocr_engine = make_provider_with_ocr(
+        json.dumps({"ok": True}),
+        [],
+    )
+
+    result = provider.check_connection()
+
+    assert result["ok"] is True
+    assert result["provider"] == "openai_compatible"
+    assert result["real_api"] is True
+    assert result["model"] == "local-text-model"
+    assert result["base_url"] == "http://127.0.0.1:8317/v1"
+    assert result["error_type"] is None
+    assert "api_key" not in result
+    assert client.chat.completions.calls[0]["model"] == "local-text-model"
+    assert client.chat.completions.calls[0]["timeout"] == 30.0
+
+
+def test_openai_compatible_provider_check_connection_returns_diagnostic_on_error():
+    provider = OpenAICompatibleTranslationProvider(
+        config=OpenAICompatibleProviderConfig(
+            base_url="http://127.0.0.1:8317/v1",
+            api_key="local-reverse-key",
+            model="local-vision-model",
+            text_model="local-text-model",
+        ),
+        openai_client=RaisingOpenAIClient(ConnectionError("reverse proxy down")),
+    )
+
+    result = provider.check_connection()
+
+    assert result["ok"] is False
+    assert result["provider"] == "openai_compatible"
+    assert result["model"] == "local-text-model"
+    assert result["error_type"] == "connection"
+    assert "Base URL" in result["message"]
+    assert "reverse proxy down" in result["message"]
+    assert "local-reverse-key" not in result["message"]
+    assert "api_key" not in result
+
+
 def test_openai_compatible_provider_ocr_fast_mode_translates_text_only():
     provider, client, ocr_engine = make_provider_with_ocr(
         json.dumps(
