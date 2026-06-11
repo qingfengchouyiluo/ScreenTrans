@@ -83,6 +83,7 @@ class ClientMainWindow(QMainWindow):
     backend_test_requested = Signal()
     provider_check_requested = Signal()
     readme_open_requested = Signal(object)
+    app_folder_open_requested = Signal(object)
     capture_requested = Signal()
     pin_latest_requested = Signal()
     translate_latest_requested = Signal()
@@ -246,6 +247,10 @@ class ClientMainWindow(QMainWindow):
         self.copy_diagnostics_button.clicked.connect(self._copy_diagnostics_clicked)
         self.open_readme_button = QPushButton("打开使用说明")
         self.open_readme_button.clicked.connect(self._open_readme_clicked)
+        self.copy_about_button = QPushButton("复制版本信息")
+        self.copy_about_button.clicked.connect(self._copy_about_clicked)
+        self.open_app_folder_button = QPushButton("打开软件目录")
+        self.open_app_folder_button.clicked.connect(self._open_app_folder_clicked)
 
         api_buttons_layout = QHBoxLayout()
         api_buttons_layout.setSpacing(8)
@@ -297,6 +302,22 @@ class ClientMainWindow(QMainWindow):
         self.help_group = QGroupBox("首次使用提示")
         self.help_group.setObjectName("SectionGroup")
         self.help_group.setLayout(help_layout)
+
+        about_layout = QVBoxLayout()
+        about_layout.setContentsMargins(18, 16, 18, 16)
+        about_layout.setSpacing(10)
+        self.about_summary_label = QLabel(self._build_about_summary_text())
+        self.about_summary_label.setWordWrap(True)
+        about_buttons_layout = QHBoxLayout()
+        about_buttons_layout.setSpacing(8)
+        about_buttons_layout.addWidget(self.copy_about_button)
+        about_buttons_layout.addWidget(self.open_app_folder_button)
+        about_buttons_layout.addStretch()
+        about_layout.addWidget(self.about_summary_label)
+        about_layout.addLayout(about_buttons_layout)
+        self.about_group = QGroupBox("关于 ScreenTrans")
+        self.about_group.setObjectName("SectionGroup")
+        self.about_group.setLayout(about_layout)
 
         backend_status_layout = QFormLayout()
         backend_status_layout.addRow("后端地址", self.backend_label)
@@ -690,6 +711,13 @@ class ClientMainWindow(QMainWindow):
 
     def _open_readme_clicked(self) -> None:
         self.readme_open_requested.emit(self.config.help_readme_path)
+
+    def _copy_about_clicked(self) -> None:
+        self._set_clipboard_text(self._build_about_details_text())
+        self.record_system_message("已复制版本信息。")
+
+    def _open_app_folder_clicked(self) -> None:
+        self.app_folder_open_requested.emit(self.config.app_folder_path)
 
     def _copy_latest_translation_clicked(self) -> None:
         if not self._translation_history:
@@ -1179,6 +1207,7 @@ class ClientMainWindow(QMainWindow):
             hotkey_group,
             api_group,
             self.help_group,
+            self.about_group,
             self.backend_group,
         ):
             group.setProperty("settingSection", True)
@@ -1215,6 +1244,7 @@ class ClientMainWindow(QMainWindow):
         layout.addWidget(hotkey_group)
         layout.addWidget(api_group)
         layout.addWidget(help_group)
+        layout.addWidget(self.about_group)
         layout.addWidget(self.backend_group)
         layout.addStretch()
         self.settings_content_layout = layout
@@ -1613,6 +1643,33 @@ class ClientMainWindow(QMainWindow):
                 "",
                 "运行日志：",
                 log_text,
+            ]
+        )
+        return self._redact_support_diagnostics(raw_text)
+
+    def _build_about_summary_text(self) -> str:
+        return (
+            f"ScreenTrans {self.config.app_version}\n"
+            f"后端：{self.config.backend_url}\n"
+            f"配置：{self.config.local_server_config_path}\n"
+            f"目录：{self.config.app_folder_path}"
+        )
+
+    def _build_about_details_text(self) -> str:
+        raw_text = "\n".join(
+            [
+                "ScreenTrans 版本信息",
+                f"版本：{self.config.app_version}",
+                f"后端地址：{self.config.backend_url}",
+                f"目标语言：{self.current_target_language()}",
+                f"翻译模式：{self.current_translation_mode()}",
+                f"速度策略：{self.current_translation_speed()}",
+                f"服务类型：{self.api_provider_combo.currentData()}",
+                f"Base URL：{self.api_base_url_edit.text().strip() or '未填写'}",
+                f"视觉模型：{self.api_model_edit.text().strip() or '未填写'}",
+                f"文本模型：{self.api_text_model_edit.text().strip() or '未填写'}",
+                f"配置路径：{self.config.local_server_config_path}",
+                f"软件目录：{self.config.app_folder_path}",
             ]
         )
         return self._redact_support_diagnostics(raw_text)

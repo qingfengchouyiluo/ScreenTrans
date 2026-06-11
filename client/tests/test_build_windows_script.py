@@ -7,7 +7,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "build-windows.ps1"
+VERIFY_SCRIPT = ROOT / "scripts" / "verify-release.ps1"
 PORTABLE_README = ROOT / "docs" / "windows-portable-readme.txt"
+TRIAL_GUIDE = ROOT / "docs" / "trial-guide.txt"
 
 
 def test_build_windows_dry_run_reports_expected_artifacts():
@@ -19,6 +21,7 @@ def test_build_windows_dry_run_reports_expected_artifacts():
     assert "DryRun: would write start-packaged.ps1" in result.stdout
     assert "DryRun: would write Start ScreenTrans.bat" in result.stdout
     assert "DryRun: would write README.txt" in result.stdout
+    assert "DryRun: would write TRIAL-GUIDE.txt" in result.stdout
     assert "DryRun: would create portable package directory" in result.stdout
     assert "DryRun: would create portable zip" in result.stdout
     assert "dist\\windows\\ScreenTrans" in result.stdout
@@ -59,6 +62,8 @@ def test_build_windows_script_creates_portable_release_artifacts():
     assert "ScreenTrans-portable.zip" in content
     assert "Start ScreenTrans.bat" in content
     assert "README.txt" in content
+    assert "TRIAL-GUIDE.txt" in content
+    assert "docs\\trial-guide.txt" in content
     assert "Compress-Archive" in content
 
 
@@ -124,7 +129,55 @@ def test_portable_readme_describes_auto_api_reload():
     assert "保存并重启" not in content
 
 
+def test_trial_guide_is_plain_user_facing_and_secret_free():
+    content = TRIAL_GUIDE.read_text(encoding="utf-8")
+
+    assert "ScreenTrans 试用说明" in content
+    assert "双击 Start ScreenTrans.bat" in content
+    assert "F1" in content
+    assert "F2" in content
+    assert "F3" in content
+    assert "复制诊断信息" in content
+    assert "API Key" in content
+    assert "sk-" not in content
+
+
+def test_verify_release_dry_run_reports_expected_checks():
+    result = _run_powershell_script(VERIFY_SCRIPT, "-DryRun")
+
+    assert result.returncode == 0
+    assert "DryRun: would verify portable release package" in result.stdout
+    assert "launchers, README, trial guide" in result.stdout
+    assert "executable smoke tests" in result.stdout
+
+
+def test_verify_release_script_does_not_embed_api_keys():
+    content = VERIFY_SCRIPT.read_text(encoding="utf-8")
+
+    assert "OPENAI_COMPATIBLE_API_KEY" not in content
+    assert "CPAMC_API_KEY" not in content
+    assert "OPENAI_API_KEY" not in content
+    assert "sk-" not in content
+
+
+def test_verify_release_script_uses_stable_executable_smoke_invocation():
+    content = VERIFY_SCRIPT.read_text(encoding="utf-8")
+
+    assert "Invoke-ExecutableSmokeTest" in content
+    assert "Start-Process" in content
+    assert "-Wait" in content
+    assert "-PassThru" in content
+    assert "$Process.ExitCode" in content
+
+
 def _run_build_windows(*args: str) -> subprocess.CompletedProcess[str]:
+    return _run_powershell_script(SCRIPT, *args)
+
+
+def _run_powershell_script(
+    script: Path,
+    *args: str,
+) -> subprocess.CompletedProcess[str]:
     powershell = shutil.which("powershell") or shutil.which("pwsh")
     assert powershell is not None
     return subprocess.run(
@@ -134,7 +187,7 @@ def _run_build_windows(*args: str) -> subprocess.CompletedProcess[str]:
             "-ExecutionPolicy",
             "Bypass",
             "-File",
-            str(SCRIPT),
+            str(script),
             *args,
         ],
         cwd=ROOT,

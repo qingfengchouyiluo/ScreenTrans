@@ -313,6 +313,19 @@ def run_app() -> int:
         if not opened:
             window.record_system_message(f"无法打开使用说明：{resolved_path}")
 
+    def handle_app_folder_open(folder_path: Path) -> None:
+        resolved_path = Path(folder_path)
+        if not resolved_path.exists():
+            window.record_system_message(f"未找到软件目录：{resolved_path}")
+            return
+
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+
+        opened = QDesktopServices.openUrl(QUrl.fromLocalFile(str(resolved_path)))
+        if not opened:
+            window.record_system_message(f"无法打开软件目录：{resolved_path}")
+
     def handle_close_all_pins() -> None:
         pin_manager.close_all()
         refresh_pinboard_status()
@@ -340,6 +353,7 @@ def run_app() -> int:
     window.backend_test_requested.connect(refresh_backend_health)
     window.provider_check_requested.connect(handle_provider_check)
     window.readme_open_requested.connect(handle_readme_open)
+    window.app_folder_open_requested.connect(handle_app_folder_open)
     window.capture_requested.connect(
         lambda: controller.handle_hotkey_action(HotkeyAction.CAPTURE)
     )

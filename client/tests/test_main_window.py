@@ -1126,6 +1126,7 @@ def test_main_window_uses_chinese_interface_text(tmp_path):
         assert "热键设置" in group_titles
         assert "最近翻译记录" in group_titles
         assert "首次使用提示" in group_titles
+        assert "关于 ScreenTrans" in group_titles
         assert {
             "保存热键",
             "恢复默认热键",
@@ -1133,6 +1134,8 @@ def test_main_window_uses_chinese_interface_text(tmp_path):
             "保存 API 配置",
             "测试后端",
             "复制配置路径",
+            "复制版本信息",
+            "打开软件目录",
             "复制日志",
             "打开使用说明",
             "隐藏",
@@ -1320,6 +1323,53 @@ def test_main_window_can_copy_config_path_and_request_readme(tmp_path):
         assert window.last_clipboard_text == str(config_path)
         assert opened_readmes == [readme_path]
         assert "配置路径已复制" in window.event_log.toPlainText()
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_main_window_can_copy_about_info_and_request_app_folder(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    app_folder_path = Path(tmp_path / "portable")
+    config_path = app_folder_path / "scripts" / "server.local.ps1"
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.1.0",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=config_path,
+        local_server_config=LocalServerConfig(
+            provider="openai_compatible",
+            base_url="http://127.0.0.1:8317/v1",
+            api_key="secret-api-key",
+            model="vision-model",
+            text_model="text-model",
+        ),
+        help_readme_path=Path(tmp_path / "README.txt"),
+        app_folder_path=app_folder_path,
+    )
+    window = ClientMainWindow(config)
+    opened_folders: list[Path] = []
+    window.app_folder_open_requested.connect(opened_folders.append)
+
+    try:
+        assert window.about_group.title() == "关于 ScreenTrans"
+        assert "ScreenTrans 0.1.0" in window.about_summary_label.text()
+        assert str(app_folder_path) in window.about_summary_label.text()
+
+        window.copy_about_button.click()
+        window.open_app_folder_button.click()
+
+        copied = window.last_clipboard_text
+        assert "ScreenTrans 版本信息" in copied
+        assert "版本：0.1.0" in copied
+        assert "Base URL：http://127.0.0.1:8317/v1" in copied
+        assert "视觉模型：vision-model" in copied
+        assert "文本模型：text-model" in copied
+        assert "secret-api-key" not in copied
+        assert opened_folders == [app_folder_path]
+        assert "已复制版本信息" in window.event_log.toPlainText()
     finally:
         window.close()
         app.processEvents()

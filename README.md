@@ -1,8 +1,8 @@
 # ScreenTrans
 
-ScreenTrans is an MVP desktop utility for screenshot capture, pinning, and screenshot translation.
+ScreenTrans is a Windows desktop utility for screenshot capture, annotation, pinning, and screenshot translation.
 
-The first development stage only creates the runnable project skeleton. Screenshot selection, pin windows, global hotkeys, and real translation are intentionally left for later phases.
+The current MVP supports global hotkeys, screenshot selection, annotation, clipboard copy, pinned screenshots, OpenAI-compatible translation providers, OCR fast mode, local API configuration, translation history, diagnostics, and Windows portable packaging.
 
 ## Project Layout
 
@@ -69,6 +69,8 @@ To start the backend and client together:
 
 The script checks `127.0.0.1:8000` first. If the backend is already running, it only starts the client. If the backend is not running, it starts the backend in the background and then opens the client.
 
+If the backend is already running but its provider/model/text-model configuration does not match the current local config, the script restarts the ScreenTrans backend so the saved API settings take effect.
+
 Dry-run mode is available for script verification without opening the app:
 
 ```powershell
@@ -134,6 +136,29 @@ Provider API keys are saved only to the local ignored backend config file when u
 python -m pytest client\tests server\tests
 ```
 
+## Build And Verify A Portable Release
+
+Build the Windows portable package:
+
+```powershell
+.\scripts\build-windows.ps1
+```
+
+The build creates:
+
+```text
+dist\windows\ScreenTrans-portable
+dist\windows\ScreenTrans-portable.zip
+```
+
+Verify the generated package:
+
+```powershell
+.\scripts\verify-release.ps1
+```
+
+The release verifier checks required executables, launchers, README, trial guide, local-secret exclusions, and packaged executable smoke tests. Real API keys are not included in the repository or release package.
+
 ## Brand Assets
 
 The formal app logo and icon assets live under `client/app/assets/`:
@@ -150,4 +175,7 @@ The formal app logo and icon assets live under `client/app/assets/`:
 - Pin-to-screen is available with `F2` for the latest confirmed screenshot.
 - Screenshot translation is available with `F3` for the latest confirmed screenshot.
 - The backend supports `mock`, `openai_compatible`, and `cpamc` translation providers.
+- OCR fast mode can use a separate text translation model for better speed.
+- The client can save API configuration locally and ask the backend to reload it automatically.
+- The portable package includes `Start ScreenTrans.bat`, `README.txt`, and `TRIAL-GUIDE.txt` for trial users.
 - API keys must never be placed in the client.

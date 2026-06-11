@@ -125,14 +125,14 @@ Current stage:
 
 1. Start the client with `.\scripts\run-client.ps1`.
 2. In `API 配置`, set `服务类型` to `OpenAI 兼容 (openai_compatible)`.
-3. Fill `Base URL`, `API Key`, and `Model`.
+3. Fill `Base URL`, `API Key`, `视觉模型`, and optionally `文本翻译模型`.
 4. Confirm the API Key field is hidden by default.
 5. Check `显示 API Key`, confirm the field becomes visible, then uncheck it.
 6. Click `保存 API 配置`.
-7. Confirm the event log says the API configuration was saved.
-8. Restart the backend with `.\scripts\run-server.ps1`.
-9. Click `测试后端` in the client.
-10. Confirm `连接状态` shows `已连接`, `真实 API` shows `是`, and the active Base URL and model match the saved configuration.
+7. Confirm the event log says the API configuration was saved and the backend is reloading the config.
+8. Click `测试后端` and `测试 API` in the client.
+9. Confirm `连接状态` shows `已连接`, `真实 API` shows `是`, and the active Base URL/model/text model match the saved configuration.
+10. If automatic reload fails, restart with `.\scripts\start-all.ps1` and test again.
 
 ## Manual Client Translation Failure Check
 

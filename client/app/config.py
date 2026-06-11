@@ -56,6 +56,7 @@ class ClientConfig:
     local_server_config_path: Path
     local_server_config: LocalServerConfig
     help_readme_path: Path
+    app_folder_path: Path = field(default_factory=Path)
     hotkeys: HotkeyMap = field(default_factory=HotkeyMap)
     translation_history_path: Path = field(default_factory=Path)
     translation_history: list[TranslationHistoryEntry] = field(default_factory=list)
@@ -101,6 +102,7 @@ def load_config(settings_path: Path | None = None) -> ClientConfig:
         local_server_config_path=local_config_path,
         local_server_config=load_local_server_config(local_config_path),
         help_readme_path=default_help_readme_path(local_config_path),
+        app_folder_path=default_app_folder_path(),
         hotkeys=normalize_hotkey_map(stored.get("hotkeys", {})),
         translation_history_path=history_path,
         translation_history=load_translation_history(history_path),
@@ -193,3 +195,10 @@ def default_help_readme_path(local_server_config_path: Path) -> Path:
         return local_server_config_path.parent.parent / "README.txt"
 
     return Path(__file__).resolve().parents[2] / "docs" / "windows-portable-readme.txt"
+
+
+def default_app_folder_path() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+
+    return Path(__file__).resolve().parents[2]

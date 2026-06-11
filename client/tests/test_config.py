@@ -21,6 +21,7 @@ def test_load_config_uses_defaults(tmp_path):
     assert config.translation_speed == "balanced"
     assert config.help_readme_path.name == "windows-portable-readme.txt"
     assert config.help_readme_path.parent.name == "docs"
+    assert config.app_folder_path.name == "Screenshot translation"
     assert config_module.DEFAULT_TARGET_LANGUAGE == "zh-CN"
     assert config_module.TARGET_LANGUAGE_OPTIONS["zh-CN"] == "简体中文"
     assert config_module.TRANSLATION_MODE_OPTIONS["auto"] == "自动选择（推荐）"

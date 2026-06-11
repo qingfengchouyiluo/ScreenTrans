@@ -27,6 +27,7 @@ $ClientIcon = Join-Path $Root "client\app\assets\icons\screentrans.ico"
 $ClientAssets = Join-Path $Root "client\app\assets"
 $ClientAssetsData = "{0};client\app\assets" -f $ClientAssets
 $ReadmeTemplate = Join-Path $Root "docs\windows-portable-readme.txt"
+$TrialGuideTemplate = Join-Path $Root "docs\trial-guide.txt"
 $LegacyReleaseArtifacts = @(
     "ScreenshotTranslator",
     "ScreenshotTranslator-portable",
@@ -342,6 +343,16 @@ function Write-ReleaseReadme {
     Copy-Item -LiteralPath $ReadmeTemplate -Destination $Path -Force
 }
 
+function Write-TrialGuide {
+    param([string]$Path)
+
+    if (-not (Test-Path $TrialGuideTemplate)) {
+        throw "Missing trial guide template: $TrialGuideTemplate"
+    }
+
+    Copy-Item -LiteralPath $TrialGuideTemplate -Destination $Path -Force
+}
+
 function New-PortablePackage {
     Assert-ChildPath -Parent $WindowsDist -Child $PortableDir
     if (Test-Path $PortableDir) {
@@ -424,6 +435,7 @@ if ($DryRun) {
     Write-Host "DryRun: would write start-packaged.ps1"
     Write-Host "DryRun: would write Start ScreenTrans.bat"
     Write-Host "DryRun: would write README.txt"
+    Write-Host "DryRun: would write TRIAL-GUIDE.txt"
     Write-Host "DryRun: would create portable package directory"
     Write-Host "DryRun: would create portable zip"
     Write-Host "DryRun: would remove legacy ScreenshotTranslator artifacts"
@@ -469,6 +481,7 @@ Invoke-PyInstaller `
 Write-PackagedLauncher -Path (Join-Path $PackageDir "start-packaged.ps1")
 Write-BatchLauncher -Path (Join-Path $PackageDir "Start ScreenTrans.bat")
 Write-ReleaseReadme -Path (Join-Path $PackageDir "README.txt")
+Write-TrialGuide -Path (Join-Path $PackageDir "TRIAL-GUIDE.txt")
 New-PortablePackage
 
 Write-Host ("Built package: {0}" -f $RelativePackageDir)
