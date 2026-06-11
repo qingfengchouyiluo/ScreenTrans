@@ -99,6 +99,8 @@ def run_app() -> int:
     pin_manager = PinManager(message_sink=window.record_system_message)
     slow_translation_timer = QTimer(window)
     slow_translation_timer.setSingleShot(True)
+    provider_check_runner = QtTranslationTaskRunner()
+    provider_check_active = {"active": False}
 
     def handle_translation_slow_warning() -> None:
         if not controller.translation_in_progress:
@@ -223,30 +225,53 @@ def run_app() -> int:
         )
 
     def handle_provider_check() -> None:
+        if provider_check_active["active"]:
+            window.record_system_message("API 自检正在进行中，请稍候。")
+            return
+
+        provider_check_active["active"] = True
+        window.set_provider_check_active(True)
         window.set_status_message("正在测试 API 连接...")
         window.record_system_message("正在测试 API 连接，请稍候。")
-        try:
-            result = translation_client.check_provider()
-        except Exception as exc:
+
+        def finish_provider_check() -> None:
+            provider_check_active["active"] = False
+            window.set_provider_check_active(False)
+
+        def handle_provider_check_success(result) -> None:
+            finish_provider_check()
+            status = "通过" if result.ok else "失败"
+            detail_parts = [
+                f"provider={result.provider}",
+                f"真实 API={'是' if result.real_api else '否'}",
+                f"模型={result.model or '无'}",
+                f"耗时={result.elapsed_ms} ms",
+            ]
+            if result.base_url:
+                detail_parts.append(f"Base URL={result.base_url}")
+            if result.error_type:
+                detail_parts.append(f"错误类型={result.error_type}")
+            message = f"API 自检{status}：{'；'.join(detail_parts)}。{result.message}"
+            window.set_status_message(message)
+            window.record_system_message(message)
+
+        def handle_provider_check_failure(exc: Exception) -> None:
+            finish_provider_check()
             logger.exception("Provider check failed")
             window.set_status_message("API 自检失败。")
             window.record_system_message(f"API 自检失败：{exc}")
-            return
 
-        status = "通过" if result.ok else "失败"
-        detail_parts = [
-            f"provider={result.provider}",
-            f"真实 API={'是' if result.real_api else '否'}",
-            f"模型={result.model or '无'}",
-            f"耗时={result.elapsed_ms} ms",
-        ]
-        if result.base_url:
-            detail_parts.append(f"Base URL={result.base_url}")
-        if result.error_type:
-            detail_parts.append(f"错误类型={result.error_type}")
-        message = f"API 自检{status}：{'；'.join(detail_parts)}。{result.message}"
-        window.set_status_message(message)
-        window.record_system_message(message)
+        try:
+            provider_check_runner.start(
+                translation_client.check_provider,
+                handle_provider_check_success,
+                handle_provider_check_failure,
+            )
+        except Exception as exc:
+            finish_provider_check()
+            logger.exception("Provider check task failed to start")
+            window.set_status_message("API 自检启动失败。")
+            window.record_system_message(f"API 自检启动失败：{exc}")
 
     def handle_api_config_save(local_config) -> None:
         try:
@@ -356,6 +381,7 @@ def run_app() -> int:
 
     app.aboutToQuit.connect(stop_active_hotkey_registry)
     app.aboutToQuit.connect(instance_lock.release)
+    app.aboutToQuit.connect(provider_check_runner.cancel_current)
     window.hotkeys_save_requested.connect(handle_hotkeys_save)
     start_hotkey_registry(config.hotkeys)
 

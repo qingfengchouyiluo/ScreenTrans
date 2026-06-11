@@ -134,6 +134,37 @@ def test_main_window_emits_api_config_save_and_backend_test_signals(tmp_path):
         app.processEvents()
 
 
+def test_main_window_provider_check_button_tracks_active_state(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.1.0",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=Path(tmp_path / "server.local.ps1"),
+        local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
+    )
+    window = ClientMainWindow(config)
+
+    try:
+        assert window.test_provider_button.isEnabled()
+
+        window.set_provider_check_active(True)
+
+        assert not window.test_provider_button.isEnabled()
+        assert window.test_provider_button.text() == "测试中..."
+
+        window.set_provider_check_active(False)
+
+        assert window.test_provider_button.isEnabled()
+        assert window.test_provider_button.text() == "测试 API"
+    finally:
+        window.close()
+        app.processEvents()
+
+
 def test_main_window_exposes_translation_mode_setting(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
@@ -311,8 +342,8 @@ def test_main_window_home_quick_actions_are_clear_and_operable(tmp_path):
         window.set_status_message("正在翻译测试。")
         window.record_system_message("测试日志内容。")
         window.home_copy_log_button.click()
-        assert "当前状态：正在翻译测试。" in QApplication.clipboard().text()
-        assert "测试日志内容。" in QApplication.clipboard().text()
+        assert "当前状态：正在翻译测试。" in window.last_clipboard_text
+        assert "测试日志内容。" in window.last_clipboard_text
 
         window.home_capture_button.click()
         window.home_pin_button.click()
@@ -528,7 +559,7 @@ def test_main_window_shows_recent_translation_history_and_copies_latest_summary(
 
         window.copy_latest_translation_button.click()
 
-        assert QApplication.clipboard().text() == "最新译文摘要"
+        assert window.last_clipboard_text == "最新译文摘要"
         assert "已复制最近译文摘要" in window.event_log.toPlainText()
     finally:
         window.close()
@@ -565,7 +596,7 @@ def test_main_window_history_copy_feedback_is_visible(tmp_path):
 
         window.copy_latest_translation_button.click()
 
-        assert QApplication.clipboard().text() == "复制反馈译文摘要"
+        assert window.last_clipboard_text == "复制反馈译文摘要"
         assert "已复制最近译文摘要" in window.history_copy_feedback_label.text()
 
         window.history_copy_buttons[0].click()
@@ -942,7 +973,7 @@ def test_main_window_history_cards_use_refined_actions_and_feedback(tmp_path):
 
         window.history_copy_buttons[0].click()
 
-        assert QApplication.clipboard().text() == "最新译文摘要"
+        assert window.last_clipboard_text == "最新译文摘要"
         assert "request_latest" in window.history_copy_feedback_label.text()
     finally:
         window.close()
@@ -1190,7 +1221,7 @@ def test_main_window_can_copy_config_path_and_request_readme(tmp_path):
         window.copy_config_path_button.click()
         window.open_readme_button.click()
 
-        assert QApplication.clipboard().text() == str(config_path)
+        assert window.last_clipboard_text == str(config_path)
         assert opened_readmes == [readme_path]
         assert "配置路径已复制" in window.event_log.toPlainText()
     finally:

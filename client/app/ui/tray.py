@@ -584,6 +584,13 @@ class ClientMainWindow(QMainWindow):
             has_screenshot = self.pinboard_screenshot_value_label.text() != "暂无截图"
             self.pinboard_translate_button.setEnabled(has_screenshot and not active)
 
+    def set_provider_check_active(self, active: bool) -> None:
+        if not hasattr(self, "test_provider_button"):
+            return
+
+        self.test_provider_button.setEnabled(not active)
+        self.test_provider_button.setText("测试中..." if active else "测试 API")
+
     def record_system_message(self, message: str) -> None:
         timestamp = datetime.now().strftime("%H:%M:%S")
         self.event_log.append(f"[{timestamp}] {message}")
