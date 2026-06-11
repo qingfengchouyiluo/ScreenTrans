@@ -17,7 +17,12 @@ from client.app.hotkeys import HotkeyMap
 from client.app.screenshot.capture import CapturedScreenshot, ScreenRegion
 from client.app.translation.client import BackendHealth
 from client.app.translation.history import TranslationHistoryEntry
-from client.app.ui.tray import ClientMainWindow, create_tray_icon, load_screentrans_icon
+from client.app.ui.tray import (
+    ClientMainWindow,
+    create_tray_icon,
+    create_tray_menu,
+    load_screentrans_icon,
+)
 from shared.local_server_config import LocalServerConfig
 
 
@@ -391,6 +396,61 @@ def test_main_window_event_log_keeps_recent_entries_only(tmp_path):
         assert "日志 0" not in log_text
         assert "日志 359" in log_text
         assert window.event_log.document().blockCount() <= 300
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_tray_menu_exposes_primary_actions(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.1.0",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=Path(tmp_path / "server.local.ps1"),
+        local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
+    )
+    window = ClientMainWindow(config)
+    actions: list[str] = []
+    window.capture_requested.connect(lambda: actions.append("capture"))
+    window.pin_latest_requested.connect(lambda: actions.append("pin"))
+    window.translate_latest_requested.connect(lambda: actions.append("translate"))
+    window.cancel_translation_requested.connect(lambda: actions.append("cancel"))
+
+    try:
+        menu = create_tray_menu(app, window)
+        action_by_text = {
+            action.text(): action
+            for action in menu.actions()
+            if isinstance(action, QAction) and action.text()
+        }
+
+        assert {
+            "显示",
+            "截图 (F1)",
+            "贴图 (F2)",
+            "翻译 (F3)",
+            "取消翻译",
+            "设置",
+            "历史记录",
+            "退出",
+        }.issubset(action_by_text)
+
+        action_by_text["截图 (F1)"].trigger()
+        action_by_text["贴图 (F2)"].trigger()
+        action_by_text["翻译 (F3)"].trigger()
+        action_by_text["取消翻译"].trigger()
+
+        assert actions == ["capture", "pin", "translate", "cancel"]
+
+        action_by_text["设置"].trigger()
+        assert window.page_stack.currentWidget() is window.settings_page
+
+        action_by_text["历史记录"].trigger()
+        assert window.page_stack.currentWidget() is window.history_page
     finally:
         window.close()
         app.processEvents()

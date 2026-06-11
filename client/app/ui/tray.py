@@ -2043,6 +2043,53 @@ class ClientMainWindow(QMainWindow):
         )
 
 
+def create_tray_menu(
+    app: QApplication,
+    window: ClientMainWindow,
+    parent: object | None = None,
+) -> QMenu:
+    menu = QMenu()
+    action_parent = parent if parent is not None else window
+
+    def show_window() -> None:
+        window.showNormal()
+        window.raise_()
+        window.activateWindow()
+
+    def show_page(page_name: str) -> None:
+        show_window()
+        window._switch_page(page_name)
+
+    show_action = QAction("显示", action_parent)
+    show_action.triggered.connect(show_window)
+    capture_action = QAction("截图 (F1)", action_parent)
+    capture_action.triggered.connect(window.capture_requested.emit)
+    pin_action = QAction("贴图 (F2)", action_parent)
+    pin_action.triggered.connect(window.pin_latest_requested.emit)
+    translate_action = QAction("翻译 (F3)", action_parent)
+    translate_action.triggered.connect(window.translate_latest_requested.emit)
+    cancel_translation_action = QAction("取消翻译", action_parent)
+    cancel_translation_action.triggered.connect(window.cancel_translation_requested.emit)
+    settings_action = QAction("设置", action_parent)
+    settings_action.triggered.connect(lambda _checked=False: show_page("设置"))
+    history_action = QAction("历史记录", action_parent)
+    history_action.triggered.connect(lambda _checked=False: show_page("历史记录"))
+    quit_action = QAction("退出", action_parent)
+    quit_action.triggered.connect(app.quit)
+    menu.addAction(show_action)
+    menu.addSeparator()
+    menu.addAction(capture_action)
+    menu.addAction(pin_action)
+    menu.addAction(translate_action)
+    menu.addAction(cancel_translation_action)
+    menu.addSeparator()
+    menu.addAction(settings_action)
+    menu.addAction(history_action)
+    menu.addSeparator()
+    menu.addAction(quit_action)
+    return menu
+
+
 def create_tray_icon(
     app: QApplication, window: ClientMainWindow, icon: QIcon | None = None
 ) -> QSystemTrayIcon | None:
@@ -2058,15 +2105,19 @@ def create_tray_icon(
     tray.setIcon(icon)
     tray.setToolTip("ScreenTrans")
 
-    menu = QMenu()
-    show_action = QAction("显示", tray)
-    show_action.triggered.connect(window.show)
-    quit_action = QAction("退出", tray)
-    quit_action.triggered.connect(app.quit)
-    menu.addAction(show_action)
-    menu.addSeparator()
-    menu.addAction(quit_action)
+    menu = create_tray_menu(app, window, tray)
     tray.setContextMenu(menu)
+
+    def handle_tray_activated(reason: QSystemTrayIcon.ActivationReason) -> None:
+        if reason in (
+            QSystemTrayIcon.ActivationReason.Trigger,
+            QSystemTrayIcon.ActivationReason.DoubleClick,
+        ):
+            window.showNormal()
+            window.raise_()
+            window.activateWindow()
+
+    tray.activated.connect(handle_tray_activated)
     return tray
 
 
