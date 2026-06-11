@@ -133,6 +133,8 @@ class ClientController:
         return self._active_translation_mode or self._translation_mode
 
     def set_target_language(self, target_language: str) -> None:
+        if target_language != self._target_language:
+            self.clear_translation_cache("目标语言已变化")
         self._target_language = target_language
         self._log(f"目标语言已切换为 {target_language}。")
 

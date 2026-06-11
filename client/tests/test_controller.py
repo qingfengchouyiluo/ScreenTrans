@@ -969,6 +969,27 @@ def test_translation_cache_is_cleared_when_translation_mode_changes():
     assert any("已清理会话翻译缓存 1 条：翻译模式已变化。" in message for message in messages)
 
 
+def test_translation_cache_is_cleared_when_target_language_changes():
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=1, y=2, width=120, height=80),
+        width=120,
+        height=80,
+        png_bytes=b"png",
+    )
+    state = ClientState(latest_screenshot=screenshot)
+    messages: list[str] = []
+    controller = create_controller(
+        state=state,
+        messages=messages,
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+    controller.set_target_language("ja")
+
+    assert controller.translation_cache_entry_count == 0
+    assert any("已清理会话翻译缓存 1 条：目标语言已变化。" in message for message in messages)
+
+
 def test_translation_cache_is_cleared_when_translation_speed_changes():
     screenshot = CapturedScreenshot(
         region=ScreenRegion(x=1, y=2, width=360, height=240),
