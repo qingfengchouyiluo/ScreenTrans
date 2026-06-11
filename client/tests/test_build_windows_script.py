@@ -97,6 +97,8 @@ def test_portable_readme_describes_auto_api_reload():
     assert "测试 API" in content
     assert "复制诊断信息" in content
     assert "清空日志" in content
+    assert "系统托盘" in content
+    assert "取消翻译" in content
     assert "关闭软件，再重新双击 Start ScreenTrans.bat" not in content
     assert "保存并重启" not in content
 
