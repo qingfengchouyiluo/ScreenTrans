@@ -1227,3 +1227,75 @@ def test_main_window_can_copy_config_path_and_request_readme(tmp_path):
     finally:
         window.close()
         app.processEvents()
+
+
+def test_main_window_can_copy_safe_support_diagnostics(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    readme_path = Path(tmp_path / "README.txt")
+    config_path = Path(tmp_path / "scripts" / "server.local.ps1")
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.1.0",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=config_path,
+        local_server_config=LocalServerConfig(
+            provider="openai_compatible",
+            base_url="http://127.0.0.1:8317/v1",
+            api_key="secret-api-key",
+            model="vision-model",
+            text_model="text-model",
+        ),
+        help_readme_path=readme_path,
+        translation_history=[
+            TranslationHistoryEntry(
+                created_at="2026-06-08T09:30:00+00:00",
+                target_language="zh-CN",
+                request_id="request_latest",
+                image_width=120,
+                image_height=80,
+                block_count=2,
+                summary="最近译文摘要",
+                provider="openai_compatible",
+                translation_mode="ocr_text",
+                model="text-model",
+                total_ms=1234,
+            )
+        ],
+    )
+    window = ClientMainWindow(config)
+
+    try:
+        window.set_backend_connected(
+            provider="openai_compatible",
+            real_api=True,
+            base_url="http://127.0.0.1:8317/v1",
+            model="vision-model",
+            text_model="text-model",
+            text_timeout_seconds=30.0,
+            text_retry_enabled=False,
+            provider_configured=True,
+        )
+        window.set_last_request_id("request_latest")
+        window.record_system_message("诊断测试日志")
+
+        window.copy_diagnostics_button.click()
+
+        copied = window.last_clipboard_text
+        assert "ScreenTrans 诊断信息" in copied
+        assert "版本：0.1.0" in copied
+        assert "后端地址：http://127.0.0.1:8000" in copied
+        assert "服务类型：openai_compatible" in copied
+        assert "Base URL：http://127.0.0.1:8317/v1" in copied
+        assert "视觉模型：vision-model" in copied
+        assert "文本模型：text-model" in copied
+        assert "API Key：已隐藏" in copied
+        assert "最近请求：request_latest" in copied
+        assert "最近译文摘要" in copied
+        assert "诊断测试日志" in copied
+        assert "secret-api-key" not in copied
+        assert "已复制诊断信息" in window.event_log.toPlainText()
+    finally:
+        window.close()
+        app.processEvents()

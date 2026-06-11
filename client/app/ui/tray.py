@@ -242,6 +242,8 @@ class ClientMainWindow(QMainWindow):
         self.test_provider_button.clicked.connect(self.provider_check_requested.emit)
         self.copy_config_path_button = QPushButton("复制配置路径")
         self.copy_config_path_button.clicked.connect(self._copy_config_path_clicked)
+        self.copy_diagnostics_button = QPushButton("复制诊断信息")
+        self.copy_diagnostics_button.clicked.connect(self._copy_diagnostics_clicked)
         self.open_readme_button = QPushButton("打开使用说明")
         self.open_readme_button.clicked.connect(self._open_readme_clicked)
 
@@ -287,6 +289,7 @@ class ClientMainWindow(QMainWindow):
         self.first_use_help_label.setWordWrap(True)
         help_buttons_layout = QHBoxLayout()
         help_buttons_layout.addWidget(self.copy_config_path_button)
+        help_buttons_layout.addWidget(self.copy_diagnostics_button)
         help_buttons_layout.addWidget(self.open_readme_button)
         help_layout = QVBoxLayout()
         help_layout.addWidget(self.first_use_help_label)
@@ -675,6 +678,10 @@ class ClientMainWindow(QMainWindow):
         self.record_system_message(
             f"配置路径已复制：{self.config.local_server_config_path}"
         )
+
+    def _copy_diagnostics_clicked(self) -> None:
+        self._set_clipboard_text(self._build_support_diagnostics_text())
+        self.record_system_message("已复制诊断信息。")
 
     def _open_readme_clicked(self) -> None:
         self.readme_open_requested.emit(self.config.help_readme_path)
@@ -1556,6 +1563,49 @@ class ClientMainWindow(QMainWindow):
         self._set_clipboard_text(detail)
         self.history_copy_feedback_label.setText(f"已复制记录详情：{entry.request_id}")
         self.record_system_message(f"已复制记录详情：{entry.request_id}")
+
+    def _build_support_diagnostics_text(self) -> str:
+        local_config = self.config.local_server_config
+        api_key_state = "已隐藏" if local_config.api_key else "未填写"
+        latest_history = (
+            self._format_history_card_entry(self._translation_history[0])
+            if self._translation_history
+            else "暂无翻译历史"
+        )
+        log_text = self.event_log.toPlainText().strip() or "暂无日志"
+        return "\n".join(
+            [
+                "ScreenTrans 诊断信息",
+                f"版本：{self.config.app_version}",
+                f"后端地址：{self.config.backend_url}",
+                f"连接状态：{self.connection_label.text()}",
+                f"服务类型：{self.provider_label.text()}",
+                f"真实 API：{self.real_api_label.text()}",
+                f"Base URL：{self.active_base_url_label.text()}",
+                f"视觉模型：{self.active_model_label.text()}",
+                f"文本模型：{self.active_text_model_label.text()}",
+                f"文本超时：{self.active_text_timeout_label.text()}",
+                f"文本重试：{self.active_text_retry_label.text()}",
+                f"服务配置：{self.provider_configured_label.text()}",
+                f"API Key：{api_key_state}",
+                f"目标语言：{self._current_target_language_label()}",
+                f"翻译模式：{self.translation_mode_combo.currentText()}",
+                f"速度策略：{self.translation_speed_combo.currentText()}",
+                (
+                    "热键："
+                    f"截图={self.current_hotkeys().capture}，"
+                    f"贴图={self.current_hotkeys().pin}，"
+                    f"翻译={self.current_hotkeys().translate}"
+                ),
+                f"最近请求：{self.request_id_label.text()}",
+                "",
+                "最近翻译记录：",
+                latest_history,
+                "",
+                "运行日志：",
+                log_text,
+            ]
+        )
 
     def _set_clipboard_text(self, text: str) -> None:
         self.last_clipboard_text = text
