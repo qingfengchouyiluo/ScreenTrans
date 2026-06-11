@@ -115,6 +115,8 @@ class ScreenshotTranslationClient(Protocol):
 
     def check_provider(self) -> ProviderCheckResult: ...
 
+    def reload_backend_config(self) -> BackendHealth: ...
+
 
 class TranslationApiClient:
     def __init__(
@@ -241,6 +243,35 @@ class TranslationApiClient:
             ) from exc
 
         return _parse_provider_check_result(payload)
+
+    def reload_backend_config(self) -> BackendHealth:
+        try:
+            response = self._http_client.post(
+                f"{self._backend_url}/health/reload-config",
+                timeout=5.0,
+            )
+        except httpx.RequestError as exc:
+            raise RuntimeError(
+                "无法连接后端配置重载接口 "
+                f"{self._backend_url}/health/reload-config。"
+                "请手动重启后端后再测试 API。"
+                f"详情：{exc}"
+            ) from exc
+
+        if response.status_code >= 400:
+            raise RuntimeError(
+                f"后端配置重载失败，状态码 {response.status_code}："
+                f"{_extract_error_detail(response)}"
+            )
+
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise RuntimeError(
+                "后端配置重载返回格式错误：响应不是有效 JSON。"
+            ) from exc
+
+        return _parse_backend_health(payload)
 
     def _timeout_for_translation_mode(self, translation_mode: str) -> float:
         if translation_mode == "ocr_text":

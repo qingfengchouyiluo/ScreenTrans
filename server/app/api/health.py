@@ -1,6 +1,10 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
+
+from server.app.config import load_config
+from server.app.providers.factory import create_translation_provider
+from server.app.services.translation_service import TranslationService
 
 router = APIRouter(tags=["health"])
 
@@ -8,8 +12,33 @@ router = APIRouter(tags=["health"])
 @router.get("/health")
 def health(request: Request) -> dict[str, object]:
     config = request.app.state.config
+    return _health_payload(config, status="ok")
+
+
+@router.post("/health/reload-config")
+def reload_config(request: Request) -> dict[str, object]:
+    local_config_path = getattr(request.app.state, "local_config_path", None)
+    try:
+        config = load_config(
+            local_config_path=local_config_path,
+            prefer_local_config=True,
+        )
+        provider = create_translation_provider(config)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"重新加载本地 API 配置失败：{exc}",
+        ) from exc
+
+    request.app.state.config = config
+    request.app.state.translation_provider = provider
+    request.app.state.translation_service = TranslationService(provider)
+    return _health_payload(config, status="reloaded")
+
+
+def _health_payload(config, status: str) -> dict[str, object]:
     return {
-        "status": "ok",
+        "status": status,
         "app": config.app_name,
         "version": config.app_version,
         "provider": config.provider,

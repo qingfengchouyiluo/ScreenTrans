@@ -554,6 +554,44 @@ def test_translation_api_client_reads_provider_check_result_without_secret():
     assert result.error_type is None
 
 
+def test_translation_api_client_reload_backend_config_returns_health():
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "status": "reloaded",
+                "app": "ScreenTrans API",
+                "version": "0.1.0",
+                "provider": "openai_compatible",
+                "real_api": True,
+                "provider_configured": True,
+                "openai_compatible_base_url": "http://127.0.0.1:8317/v1",
+                "openai_compatible_model": "local-file-model",
+                "openai_compatible_text_model": "local-text-model",
+                "openai_compatible_effective_text_model": "local-text-model",
+                "openai_compatible_text_timeout_seconds": 18.5,
+                "openai_compatible_text_retry_enabled": True,
+            },
+        )
+
+    api_client = TranslationApiClient(
+        backend_url="http://127.0.0.1:8000/",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+
+    health = api_client.reload_backend_config()
+
+    assert requests[0].method == "POST"
+    assert requests[0].url == "http://127.0.0.1:8000/health/reload-config"
+    assert health.status == "reloaded"
+    assert health.provider == "openai_compatible"
+    assert health.openai_compatible_model == "local-file-model"
+    assert health.openai_compatible_effective_text_model == "local-text-model"
+
+
 def test_translation_api_client_raises_clear_error_for_health_connection_failure():
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("connection refused", request=request)

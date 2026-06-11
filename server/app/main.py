@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 
 from fastapi import FastAPI
 
@@ -9,15 +10,25 @@ from server.app.api.translate import router as translate_router
 from server.app.config import ServerConfig, load_config
 from server.app.providers.factory import create_translation_provider
 from server.app.services.translation_service import TranslationService
+from shared.local_server_config import default_local_server_config_path
 
 
-def create_app(config: ServerConfig | None = None) -> FastAPI:
-    resolved_config = config or load_config()
+def create_app(
+    config: ServerConfig | None = None,
+    local_config_path: Path | None = None,
+) -> FastAPI:
+    resolved_local_config_path = local_config_path or default_local_server_config_path()
+    resolved_config = config or (
+        load_config(local_config_path=local_config_path)
+        if local_config_path is not None
+        else load_config()
+    )
     translation_provider = create_translation_provider(resolved_config)
     translation_service = TranslationService(translation_provider)
 
     app = FastAPI(title=resolved_config.app_name, version=resolved_config.app_version)
     app.state.config = resolved_config
+    app.state.local_config_path = resolved_local_config_path
     app.state.translation_provider = translation_provider
     app.state.translation_service = translation_service
     app.include_router(health_router)

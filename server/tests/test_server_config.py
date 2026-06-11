@@ -164,3 +164,39 @@ def test_load_config_prefers_env_over_local_server_config(tmp_path, monkeypatch)
     config = load_config(local_config_path=local_config_path)
 
     assert config.provider == "mock"
+
+
+def test_load_config_can_prefer_local_server_config_over_process_env(
+    tmp_path,
+    monkeypatch,
+):
+    monkeypatch.setenv("TRANSLATION_PROVIDER", "mock")
+    monkeypatch.setenv("OPENAI_COMPATIBLE_BASE_URL", "http://old.local/v1")
+    monkeypatch.setenv("OPENAI_COMPATIBLE_API_KEY", "old-key")
+    monkeypatch.setenv("OPENAI_COMPATIBLE_MODEL", "old-model")
+    local_config_path = tmp_path / "server.local.ps1"
+    save_local_server_config(
+        local_config_path,
+        LocalServerConfig(
+            provider="openai_compatible",
+            base_url="http://127.0.0.1:8317/v1",
+            api_key="local-file-key",
+            model="local-file-model",
+            text_model="local-text-model",
+            text_timeout_seconds=18.5,
+            text_retry_enabled=True,
+        ),
+    )
+
+    config = load_config(
+        local_config_path=local_config_path,
+        prefer_local_config=True,
+    )
+
+    assert config.provider == "openai_compatible"
+    assert config.openai_compatible_base_url == "http://127.0.0.1:8317/v1"
+    assert config.openai_compatible_api_key == "local-file-key"
+    assert config.openai_compatible_model == "local-file-model"
+    assert config.openai_compatible_text_model == "local-text-model"
+    assert config.openai_compatible_text_timeout_seconds == 18.5
+    assert config.openai_compatible_text_retry_enabled is True

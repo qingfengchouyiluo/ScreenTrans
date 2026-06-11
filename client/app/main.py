@@ -282,8 +282,22 @@ def run_app() -> int:
             return
 
         controller.clear_translation_cache("API 配置已保存")
+        window.record_system_message("API 配置已保存，正在让后端重新加载配置。")
+        try:
+            health = translation_client.reload_backend_config()
+        except Exception as exc:
+            logger.exception("Unable to reload backend API configuration")
+            window.record_system_message(
+                "后端自动重载配置失败。请手动重启后端或重新运行 Start ScreenTrans.bat。"
+                f"详情：{exc}"
+            )
+            return
+
+        window.set_backend_health(health)
         window.record_system_message(
-            "API 配置已保存。请重启后端，让后端读取新的配置。"
+            "后端已重新加载 API 配置："
+            f"provider={health.provider}；模型={health.openai_compatible_model or '无'}；"
+            f"文本模型={health.openai_compatible_effective_text_model or '无'}。"
         )
 
     def handle_readme_open(readme_path: Path) -> None:

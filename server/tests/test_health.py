@@ -2,7 +2,19 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
+from shared.local_server_config import LocalServerConfig, save_local_server_config
+from server.app.config import ServerConfig
 from server.app.main import create_app
+
+
+def make_server_config(provider: str = "mock") -> ServerConfig:
+    return ServerConfig(
+        app_name="ScreenTrans API",
+        app_version="0.1.0",
+        environment="test",
+        provider=provider,
+        max_image_mb=10,
+    )
 
 
 def test_health_endpoint_returns_backend_status():
@@ -21,6 +33,48 @@ def test_health_endpoint_returns_backend_status():
     assert response.json()["openai_compatible_effective_text_model"] == ""
     assert response.json()["openai_compatible_text_timeout_seconds"] == 30.0
     assert response.json()["openai_compatible_text_retry_enabled"] is False
+
+
+def test_reload_config_endpoint_rebuilds_provider_from_local_config_without_key(
+    tmp_path,
+):
+    local_config_path = tmp_path / "server.local.ps1"
+    save_local_server_config(
+        local_config_path,
+        LocalServerConfig(
+            provider="openai_compatible",
+            base_url="http://127.0.0.1:8317/v1",
+            api_key="local-secret-key",
+            model="local-vision-model",
+            text_model="local-text-model",
+            text_timeout_seconds=18.5,
+            text_retry_enabled=True,
+        ),
+    )
+    client = TestClient(
+        create_app(
+            make_server_config(),
+            local_config_path=local_config_path,
+        )
+    )
+
+    response = client.post("/health/reload-config")
+    payload = response.json()
+    health_payload = client.get("/health").json()
+
+    assert response.status_code == 200
+    assert payload["status"] == "reloaded"
+    assert payload["provider"] == "openai_compatible"
+    assert payload["real_api"] is True
+    assert payload["provider_configured"] is True
+    assert "api_key" not in payload
+    assert "local-secret-key" not in response.text
+    assert health_payload["provider"] == "openai_compatible"
+    assert health_payload["openai_compatible_base_url"] == "http://127.0.0.1:8317/v1"
+    assert health_payload["openai_compatible_model"] == "local-vision-model"
+    assert health_payload["openai_compatible_text_model"] == "local-text-model"
+    assert health_payload["openai_compatible_text_timeout_seconds"] == 18.5
+    assert health_payload["openai_compatible_text_retry_enabled"] is True
 
 
 def test_provider_check_endpoint_returns_mock_status_without_api_key():
