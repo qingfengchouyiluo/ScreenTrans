@@ -13,6 +13,8 @@ if (-not (Test-Path $Python)) {
     $Python = "python"
 }
 
+$AppVersion = (& $Python -c "from shared.version import APP_VERSION; print(APP_VERSION)").Trim()
+$ReleaseChannel = (& $Python -c "from shared.version import RELEASE_CHANNEL; print(RELEASE_CHANNEL)").Trim()
 $WindowsDist = Join-Path $Root "dist\windows"
 $PackageDir = Join-Path $WindowsDist "ScreenTrans"
 $BuildRoot = Join-Path $Root "build\pyinstaller"
@@ -28,6 +30,7 @@ $ClientAssets = Join-Path $Root "client\app\assets"
 $ClientAssetsData = "{0};client\app\assets" -f $ClientAssets
 $ReadmeTemplate = Join-Path $Root "docs\windows-portable-readme.txt"
 $TrialGuideTemplate = Join-Path $Root "docs\trial-guide.txt"
+$ReleaseManifestName = "RELEASE-MANIFEST.json"
 $LegacyReleaseArtifacts = @(
     "ScreenshotTranslator",
     "ScreenshotTranslator-portable",
@@ -333,6 +336,138 @@ if not "%STARTUP_EXIT_CODE%"=="0" (
     Set-Content -Path $Path -Value $Launcher -Encoding ASCII
 }
 
+function Write-DiagnosticsScript {
+    param([string]$Path)
+
+    $Script = @'
+param(
+    [string]$BackendUrl = "http://127.0.0.1:8000"
+)
+
+$ErrorActionPreference = "Continue"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+
+$PackageRoot = $PSScriptRoot
+$ClientExe = Join-Path $PackageRoot "ScreenTrans.exe"
+$BackendExe = Join-Path $PackageRoot "ScreenTransBackend.exe"
+$Launcher = Join-Path $PackageRoot "Start ScreenTrans.bat"
+$Readme = Join-Path $PackageRoot "README.txt"
+$TrialGuide = Join-Path $PackageRoot "TRIAL-GUIDE.txt"
+$Manifest = Join-Path $PackageRoot "RELEASE-MANIFEST.json"
+$LocalConfig = Join-Path $PackageRoot "scripts\server.local.ps1"
+$Failed = $false
+
+function Write-Check {
+    param(
+        [string]$Label,
+        [bool]$Ok,
+        [string]$Detail = ""
+    )
+
+    $Status = if ($Ok) { "OK" } else { "FAIL" }
+    if (-not [string]::IsNullOrWhiteSpace($Detail)) {
+        Write-Host ("[{0}] {1}: {2}" -f $Status, $Label, $Detail)
+    }
+    else {
+        Write-Host ("[{0}] {1}" -f $Status, $Label)
+    }
+
+    if (-not $Ok) {
+        $script:Failed = $true
+    }
+}
+
+function Test-RequiredFile {
+    param([string]$Path, [string]$Label)
+    Write-Check -Label $Label -Ok (Test-Path $Path) -Detail $Path
+}
+
+Write-Host "ScreenTrans diagnostics"
+Write-Host ("Package: {0}" -f $PackageRoot)
+
+Test-RequiredFile -Path $ClientExe -Label "client executable"
+Test-RequiredFile -Path $BackendExe -Label "backend executable"
+Test-RequiredFile -Path $Launcher -Label "launcher"
+Test-RequiredFile -Path $Readme -Label "README"
+Test-RequiredFile -Path $TrialGuide -Label "trial guide"
+Test-RequiredFile -Path $Manifest -Label "release manifest"
+
+if (Test-Path $Manifest) {
+    try {
+        $ManifestPayload = Get-Content -Raw -Encoding UTF8 -Path $Manifest | ConvertFrom-Json
+        Write-Check -Label "release version" -Ok (-not [string]::IsNullOrWhiteSpace([string]$ManifestPayload.version)) -Detail ([string]$ManifestPayload.version)
+    }
+    catch {
+        Write-Check -Label "release manifest parse" -Ok $false -Detail $_.Exception.Message
+    }
+}
+
+if (Test-Path $LocalConfig) {
+    Write-Check -Label "local API config" -Ok $true -Detail $LocalConfig
+}
+else {
+    Write-Host "[WARN] local API config is missing. Configure API in the app settings before real translation."
+}
+
+if (Test-Path $ClientExe) {
+    $ClientProcess = Start-Process -FilePath $ClientExe -ArgumentList "--smoke-test" -NoNewWindow -Wait -PassThru
+    Write-Check -Label "client smoke test" -Ok ($ClientProcess.ExitCode -eq 0) -Detail ("exit=" + $ClientProcess.ExitCode)
+}
+
+if (Test-Path $BackendExe) {
+    $BackendProcess = Start-Process -FilePath $BackendExe -ArgumentList "--smoke-test" -NoNewWindow -Wait -PassThru
+    Write-Check -Label "backend smoke test" -Ok ($BackendProcess.ExitCode -eq 0) -Detail ("exit=" + $BackendProcess.ExitCode)
+}
+
+try {
+    $Health = Invoke-RestMethod -Uri "$BackendUrl/health" -TimeoutSec 3
+    Write-Check -Label "running backend health" -Ok ($Health.app -eq "ScreenTrans API") -Detail ("provider=" + $Health.provider + "; version=" + $Health.version)
+}
+catch {
+    Write-Host ("[WARN] running backend health unavailable: {0}" -f $_.Exception.Message)
+    Write-Host "[INFO] Start ScreenTrans.bat will start the backend when it is not already running."
+}
+
+if ($Failed) {
+    Write-Host "Diagnostics finished with failures."
+    exit 1
+}
+
+Write-Host "Diagnostics finished without blocking failures."
+exit 0
+'@
+
+    Set-Content -Path $Path -Value $Script -Encoding UTF8
+}
+
+function Write-DiagnosticsBatchLauncher {
+    param([string]$Path)
+
+    $Launcher = @'
+@echo off
+setlocal
+pushd "%~dp0"
+if errorlevel 1 (
+    echo Failed to enter package directory.
+    pause
+    exit /b 1
+)
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "& '.\diagnose.ps1'"
+set "DIAG_EXIT_CODE=%ERRORLEVEL%"
+popd
+echo.
+if "%DIAG_EXIT_CODE%"=="0" (
+    echo Diagnostics completed.
+) else (
+    echo Diagnostics found a problem. See the messages above.
+)
+pause
+exit /b %DIAG_EXIT_CODE%
+'@
+
+    Set-Content -Path $Path -Value $Launcher -Encoding ASCII
+}
+
 function Write-ReleaseReadme {
     param([string]$Path)
 
@@ -351,6 +486,49 @@ function Write-TrialGuide {
     }
 
     Copy-Item -LiteralPath $TrialGuideTemplate -Destination $Path -Force
+}
+
+function New-ReleaseFileEntry {
+    param(
+        [string]$PackageRoot,
+        [string]$RelativePath
+    )
+
+    $Path = Join-Path $PackageRoot $RelativePath
+    $Item = Get-Item -LiteralPath $Path
+    return [ordered]@{
+        path = $RelativePath
+        bytes = $Item.Length
+    }
+}
+
+function Write-ReleaseManifest {
+    param([string]$Path)
+
+    $Manifest = [ordered]@{
+        app = "ScreenTrans"
+        version = $AppVersion
+        channel = $ReleaseChannel
+        built_at_utc = (Get-Date).ToUniversalTime().ToString("o")
+        package = "ScreenTrans-portable"
+        files = @(
+            New-ReleaseFileEntry -PackageRoot $PackageDir -RelativePath "ScreenTrans.exe"
+            New-ReleaseFileEntry -PackageRoot $PackageDir -RelativePath "ScreenTransBackend.exe"
+            New-ReleaseFileEntry -PackageRoot $PackageDir -RelativePath "Start ScreenTrans.bat"
+            New-ReleaseFileEntry -PackageRoot $PackageDir -RelativePath "Run Diagnostics.bat"
+            New-ReleaseFileEntry -PackageRoot $PackageDir -RelativePath "start-packaged.ps1"
+            New-ReleaseFileEntry -PackageRoot $PackageDir -RelativePath "diagnose.ps1"
+            New-ReleaseFileEntry -PackageRoot $PackageDir -RelativePath "README.txt"
+            New-ReleaseFileEntry -PackageRoot $PackageDir -RelativePath "TRIAL-GUIDE.txt"
+        )
+        excludes = @(
+            "scripts/server.local.ps1",
+            "API keys",
+            "screenshot images"
+        )
+    }
+
+    $Manifest | ConvertTo-Json -Depth 5 | Set-Content -Path $Path -Encoding UTF8
 }
 
 function New-PortablePackage {
@@ -434,8 +612,11 @@ if ($DryRun) {
     Write-Host "DryRun: would build ScreenTransBackend.exe"
     Write-Host "DryRun: would write start-packaged.ps1"
     Write-Host "DryRun: would write Start ScreenTrans.bat"
+    Write-Host "DryRun: would write diagnose.ps1"
+    Write-Host "DryRun: would write Run Diagnostics.bat"
     Write-Host "DryRun: would write README.txt"
     Write-Host "DryRun: would write TRIAL-GUIDE.txt"
+    Write-Host "DryRun: would write RELEASE-MANIFEST.json"
     Write-Host "DryRun: would create portable package directory"
     Write-Host "DryRun: would create portable zip"
     Write-Host "DryRun: would remove legacy ScreenshotTranslator artifacts"
@@ -480,8 +661,11 @@ Invoke-PyInstaller `
 
 Write-PackagedLauncher -Path (Join-Path $PackageDir "start-packaged.ps1")
 Write-BatchLauncher -Path (Join-Path $PackageDir "Start ScreenTrans.bat")
+Write-DiagnosticsScript -Path (Join-Path $PackageDir "diagnose.ps1")
+Write-DiagnosticsBatchLauncher -Path (Join-Path $PackageDir "Run Diagnostics.bat")
 Write-ReleaseReadme -Path (Join-Path $PackageDir "README.txt")
 Write-TrialGuide -Path (Join-Path $PackageDir "TRIAL-GUIDE.txt")
+Write-ReleaseManifest -Path (Join-Path $PackageDir $ReleaseManifestName)
 New-PortablePackage
 
 Write-Host ("Built package: {0}" -f $RelativePackageDir)

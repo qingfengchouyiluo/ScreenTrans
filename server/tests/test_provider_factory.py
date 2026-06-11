@@ -17,7 +17,7 @@ def make_config(
 ) -> ServerConfig:
     return ServerConfig(
         app_name="test",
-        app_version="0.1.0",
+        app_version="0.2.0-rc1",
         environment="test",
         provider=provider,
         max_image_mb=10,

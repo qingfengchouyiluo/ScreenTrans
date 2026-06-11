@@ -24,6 +24,7 @@ from shared.local_server_config import (
     default_local_server_config_path,
     load_local_server_config,
 )
+from shared.version import APP_NAME, APP_VERSION
 
 
 TARGET_LANGUAGE_OPTIONS: dict[str, str] = {
@@ -89,8 +90,8 @@ def load_config(settings_path: Path | None = None) -> ClientConfig:
     )
 
     return ClientConfig(
-        app_name="ScreenTrans",
-        app_version="0.1.0",
+        app_name=APP_NAME,
+        app_version=APP_VERSION,
         backend_url=os.getenv(
             "SCREENSHOT_TRANSLATOR_BACKEND_URL",
             stored.get("backend_url", DEFAULT_BACKEND_URL),

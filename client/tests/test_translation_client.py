@@ -76,7 +76,7 @@ def test_translation_api_client_uploads_screenshot_and_parses_blocks():
     result = api_client.translate_image(
         screenshot=screenshot,
         target_language="zh-CN",
-        client_version="0.1.0",
+        client_version="0.2.0-rc1",
     )
 
     assert requests[0].url == "http://127.0.0.1:8000/v1/translate-image"
@@ -153,7 +153,7 @@ def test_translation_api_client_sends_translation_mode_and_parses_ocr_diagnostic
     result = api_client.translate_image(
         screenshot=screenshot,
         target_language="zh-CN",
-        client_version="0.1.0",
+        client_version="0.2.0-rc1",
         translation_mode="ocr_text",
     )
 
@@ -229,7 +229,7 @@ def test_translation_api_client_optimizes_large_upload_and_scales_bboxes():
     result = api_client.translate_image(
         screenshot=screenshot,
         target_language="zh-CN",
-        client_version="0.1.0",
+        client_version="0.2.0-rc1",
     )
 
     assert requests[0].url == "http://127.0.0.1:8000/v1/translate-image"
@@ -274,7 +274,7 @@ def test_translation_api_client_raises_clear_error_for_server_failure():
         api_client.translate_image(
             screenshot=screenshot,
             target_language="en",
-            client_version="0.1.0",
+            client_version="0.2.0-rc1",
         )
     except RuntimeError as exc:
         assert "翻译请求失败，状态码 500" in str(exc)
@@ -310,7 +310,7 @@ def test_translation_api_client_translates_missing_api_config_error():
         api_client.translate_image(
             screenshot=screenshot,
             target_language="en",
-            client_version="0.1.0",
+            client_version="0.2.0-rc1",
         )
     except RuntimeError as exc:
         message = str(exc)
@@ -344,7 +344,7 @@ def test_translation_api_client_preserves_model_response_format_error():
         api_client.translate_image(
             screenshot=screenshot,
             target_language="en",
-            client_version="0.1.0",
+            client_version="0.2.0-rc1",
         )
     except RuntimeError as exc:
         message = str(exc)
@@ -373,7 +373,7 @@ def test_translation_api_client_raises_clear_error_for_connection_failure():
         api_client.translate_image(
             screenshot=screenshot,
             target_language="en",
-            client_version="0.1.0",
+            client_version="0.2.0-rc1",
         )
     except RuntimeError as exc:
         assert "无法连接翻译后端 http://127.0.0.1:8000" in str(exc)
@@ -402,7 +402,7 @@ def test_translation_api_client_raises_clear_error_for_translation_timeout():
         api_client.translate_image(
             screenshot=screenshot,
             target_language="en",
-            client_version="0.1.0",
+            client_version="0.2.0-rc1",
         )
 
     message = str(exc_info.value)
@@ -432,7 +432,7 @@ def test_translation_api_client_raises_mode_specific_error_for_ocr_timeout():
         api_client.translate_image(
             screenshot=screenshot,
             target_language="en",
-            client_version="0.1.0",
+            client_version="0.2.0-rc1",
             translation_mode="ocr_text",
         )
 
@@ -466,7 +466,7 @@ def test_translation_api_client_raises_clear_error_for_malformed_success_payload
         api_client.translate_image(
             screenshot=screenshot,
             target_language="en",
-            client_version="0.1.0",
+            client_version="0.2.0-rc1",
         )
     except RuntimeError as exc:
         message = str(exc)
@@ -486,7 +486,7 @@ def test_translation_api_client_reads_backend_health_provider():
             json={
                 "status": "ok",
                 "app": "ScreenTrans API",
-                "version": "0.1.0",
+                "version": "0.2.0-rc1",
                 "provider": "openai_compatible",
                 "real_api": True,
                 "provider_configured": True,
@@ -566,7 +566,7 @@ def test_translation_api_client_reload_backend_config_returns_health():
             json={
                 "status": "reloaded",
                 "app": "ScreenTrans API",
-                "version": "0.1.0",
+                "version": "0.2.0-rc1",
                 "provider": "openai_compatible",
                 "real_api": True,
                 "provider_configured": True,

@@ -6,6 +6,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 
 from server.app.schemas.translate import TranslateImageResponse
 from server.app.services.image_validation import validate_uploaded_image
+from shared.version import APP_VERSION
 
 router = APIRouter(tags=["translation"])
 
@@ -17,7 +18,7 @@ async def translate_image(
     target_language: str = Form(...),
     source_language: str = Form("auto"),
     render_mode: str = Form("overlay"),
-    client_version: str = Form("0.1.0"),
+    client_version: str = Form(APP_VERSION),
     translation_mode: str = Form("vision"),
 ) -> TranslateImageResponse:
     started_at = time.perf_counter()

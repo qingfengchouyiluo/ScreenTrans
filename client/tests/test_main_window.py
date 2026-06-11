@@ -30,7 +30,7 @@ def test_main_window_exposes_language_and_backend_status_controls(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
         app_name="ScreenTrans",
-        app_version="0.1.0",
+        app_version="0.2.0-rc1",
         backend_url="http://127.0.0.1:8000",
         target_language="ja",
         settings_path=Path(tmp_path / "settings.json"),
@@ -88,7 +88,7 @@ def test_main_window_emits_api_config_save_and_backend_test_signals(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
         app_name="ScreenTrans",
-        app_version="0.1.0",
+        app_version="0.2.0-rc1",
         backend_url="http://127.0.0.1:8000",
         target_language="zh-CN",
         settings_path=Path(tmp_path / "settings.json"),
@@ -143,7 +143,7 @@ def test_main_window_provider_check_button_tracks_active_state(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
         app_name="ScreenTrans",
-        app_version="0.1.0",
+        app_version="0.2.0-rc1",
         backend_url="http://127.0.0.1:8000",
         target_language="zh-CN",
         settings_path=Path(tmp_path / "settings.json"),
@@ -174,7 +174,7 @@ def test_main_window_exposes_translation_mode_setting(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
         app_name="ScreenTrans",
-        app_version="0.1.0",
+        app_version="0.2.0-rc1",
         backend_url="http://127.0.0.1:8000",
         target_language="zh-CN",
         settings_path=Path(tmp_path / "settings.json"),
@@ -204,7 +204,7 @@ def test_main_window_exposes_translation_speed_setting(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
         app_name="ScreenTrans",
-        app_version="0.1.0",
+        app_version="0.2.0-rc1",
         backend_url="http://127.0.0.1:8000",
         target_language="zh-CN",
         settings_path=Path(tmp_path / "settings.json"),
@@ -234,7 +234,7 @@ def test_main_window_has_typeless_sidebar_navigation_and_home_status(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
         app_name="ScreenTrans",
-        app_version="0.1.0",
+        app_version="0.2.0-rc1",
         backend_url="http://127.0.0.1:8000",
         target_language="zh-CN",
         settings_path=Path(tmp_path / "settings.json"),
@@ -269,7 +269,7 @@ def test_main_window_home_status_cards_update_from_backend_health(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
         app_name="ScreenTrans",
-        app_version="0.1.0",
+        app_version="0.2.0-rc1",
         backend_url="http://127.0.0.1:8000",
         target_language="ko",
         settings_path=Path(tmp_path / "settings.json"),
@@ -317,7 +317,7 @@ def test_main_window_home_quick_actions_are_clear_and_operable(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
         app_name="ScreenTrans",
-        app_version="0.1.0",
+        app_version="0.2.0-rc1",
         backend_url="http://127.0.0.1:8000",
         target_language="zh-CN",
         settings_path=Path(tmp_path / "settings.json"),
@@ -377,7 +377,7 @@ def test_main_window_event_log_keeps_recent_entries_only(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
         app_name="ScreenTrans",
-        app_version="0.1.0",
+        app_version="0.2.0-rc1",
         backend_url="http://127.0.0.1:8000",
         target_language="zh-CN",
         settings_path=Path(tmp_path / "settings.json"),
@@ -405,7 +405,7 @@ def test_tray_menu_exposes_primary_actions(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
         app_name="ScreenTrans",
-        app_version="0.1.0",
+        app_version="0.2.0-rc1",
         backend_url="http://127.0.0.1:8000",
         target_language="zh-CN",
         settings_path=Path(tmp_path / "settings.json"),
@@ -460,7 +460,7 @@ def test_main_window_home_uses_modern_workspace_layout(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
         app_name="ScreenTrans",
-        app_version="0.1.0",
+        app_version="0.2.0-rc1",
         backend_url="http://127.0.0.1:8000",
         target_language="zh-CN",
         settings_path=Path(tmp_path / "settings.json"),
@@ -528,7 +528,7 @@ def test_main_window_exposes_hotkey_settings_and_emits_save_signal(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
         app_name="ScreenTrans",
-        app_version="0.1.0",
+        app_version="0.2.0-rc1",
         backend_url="http://127.0.0.1:8000",
         target_language="zh-CN",
         settings_path=Path(tmp_path / "settings.json"),
@@ -571,7 +571,7 @@ def test_main_window_restores_default_hotkeys_and_emits_save_signal(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
         app_name="ScreenTrans",
-        app_version="0.1.0",
+        app_version="0.2.0-rc1",
         backend_url="http://127.0.0.1:8000",
         target_language="zh-CN",
         settings_path=Path(tmp_path / "settings.json"),
@@ -603,7 +603,7 @@ def test_main_window_shows_recent_translation_history_and_copies_latest_summary(
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
         app_name="ScreenTrans",
-        app_version="0.1.0",
+        app_version="0.2.0-rc1",
         backend_url="http://127.0.0.1:8000",
         target_language="zh-CN",
         settings_path=Path(tmp_path / "settings.json"),
@@ -662,7 +662,7 @@ def test_main_window_history_copy_feedback_is_visible(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
         app_name="ScreenTrans",
-        app_version="0.1.0",
+        app_version="0.2.0-rc1",
         backend_url="http://127.0.0.1:8000",
         target_language="zh-CN",
         settings_path=Path(tmp_path / "settings.json"),
@@ -703,7 +703,7 @@ def test_main_window_history_clear_button_emits_signal_and_tracks_empty_state(tm
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
         app_name="ScreenTrans",
-        app_version="0.1.0",
+        app_version="0.2.0-rc1",
         backend_url="http://127.0.0.1:8000",
         target_language="zh-CN",
         settings_path=Path(tmp_path / "settings.json"),
@@ -749,7 +749,7 @@ def test_main_window_history_cards_can_copy_diagnostic_details(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
         app_name="ScreenTrans",
-        app_version="0.1.0",
+        app_version="0.2.0-rc1",
         backend_url="http://127.0.0.1:8000",
         target_language="zh-CN",
         settings_path=Path(tmp_path / "settings.json"),
@@ -795,7 +795,7 @@ def test_main_window_history_page_uses_persisted_summary_records(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
         app_name="ScreenTrans",
-        app_version="0.1.0",
+        app_version="0.2.0-rc1",
         backend_url="http://127.0.0.1:8000",
         target_language="zh-CN",
         settings_path=Path(tmp_path / "settings.json"),
@@ -847,7 +847,7 @@ def test_main_window_pinboard_page_displays_state_and_emits_actions(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
         app_name="ScreenTrans",
-        app_version="0.1.0",
+        app_version="0.2.0-rc1",
         backend_url="http://127.0.0.1:8000",
         target_language="zh-CN",
         settings_path=Path(tmp_path / "settings.json"),
@@ -906,7 +906,7 @@ def test_main_window_pinboard_metrics_make_state_scannable(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
         app_name="ScreenTrans",
-        app_version="0.1.0",
+        app_version="0.2.0-rc1",
         backend_url="http://127.0.0.1:8000",
         target_language="zh-CN",
         settings_path=Path(tmp_path / "settings.json"),
@@ -956,7 +956,7 @@ def test_main_window_visual_hierarchy_uses_polished_card_surfaces(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
         app_name="ScreenTrans",
-        app_version="0.1.0",
+        app_version="0.2.0-rc1",
         backend_url="http://127.0.0.1:8000",
         target_language="zh-CN",
         settings_path=Path(tmp_path / "settings.json"),
@@ -983,7 +983,7 @@ def test_main_window_secondary_pages_share_polished_typeless_surfaces(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
         app_name="ScreenTrans",
-        app_version="0.1.0",
+        app_version="0.2.0-rc1",
         backend_url="http://127.0.0.1:8000",
         target_language="zh-CN",
         settings_path=Path(tmp_path / "settings.json"),
@@ -1035,7 +1035,7 @@ def test_main_window_history_cards_use_refined_actions_and_feedback(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
         app_name="ScreenTrans",
-        app_version="0.1.0",
+        app_version="0.2.0-rc1",
         backend_url="http://127.0.0.1:8000",
         target_language="zh-CN",
         settings_path=Path(tmp_path / "settings.json"),
@@ -1076,7 +1076,7 @@ def test_main_window_settings_page_has_clear_section_intro_and_spacing(tmp_path)
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
         app_name="ScreenTrans",
-        app_version="0.1.0",
+        app_version="0.2.0-rc1",
         backend_url="http://127.0.0.1:8000",
         target_language="zh-CN",
         settings_path=Path(tmp_path / "settings.json"),
@@ -1103,7 +1103,7 @@ def test_main_window_uses_chinese_interface_text(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
         app_name="ScreenTrans",
-        app_version="0.1.0",
+        app_version="0.2.0-rc1",
         backend_url="http://127.0.0.1:8000",
         target_language="zh-CN",
         settings_path=Path(tmp_path / "settings.json"),
@@ -1230,7 +1230,7 @@ def test_main_window_shows_first_use_guidance_for_mock_provider(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
         app_name="ScreenTrans",
-        app_version="0.1.0",
+        app_version="0.2.0-rc1",
         backend_url="http://127.0.0.1:8000",
         target_language="zh-CN",
         settings_path=Path(tmp_path / "settings.json"),
@@ -1245,7 +1245,7 @@ def test_main_window_shows_first_use_guidance_for_mock_provider(tmp_path):
             BackendHealth(
                 status="ok",
                 app="ScreenTrans API",
-                version="0.1.0",
+                version="0.2.0-rc1",
                 provider="mock",
                 real_api=False,
                 provider_configured=True,
@@ -1265,7 +1265,7 @@ def test_main_window_shows_first_use_guidance_for_incomplete_real_api(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(
         app_name="ScreenTrans",
-        app_version="0.1.0",
+        app_version="0.2.0-rc1",
         backend_url="http://127.0.0.1:8000",
         target_language="zh-CN",
         settings_path=Path(tmp_path / "settings.json"),
@@ -1280,7 +1280,7 @@ def test_main_window_shows_first_use_guidance_for_incomplete_real_api(tmp_path):
             BackendHealth(
                 status="ok",
                 app="ScreenTrans API",
-                version="0.1.0",
+                version="0.2.0-rc1",
                 provider="openai_compatible",
                 real_api=True,
                 provider_configured=False,
@@ -1304,7 +1304,7 @@ def test_main_window_can_copy_config_path_and_request_readme(tmp_path):
     config_path = Path(tmp_path / "scripts" / "server.local.ps1")
     config = ClientConfig(
         app_name="ScreenTrans",
-        app_version="0.1.0",
+        app_version="0.2.0-rc1",
         backend_url="http://127.0.0.1:8000",
         target_language="zh-CN",
         settings_path=Path(tmp_path / "settings.json"),
@@ -1334,7 +1334,7 @@ def test_main_window_can_copy_about_info_and_request_app_folder(tmp_path):
     config_path = app_folder_path / "scripts" / "server.local.ps1"
     config = ClientConfig(
         app_name="ScreenTrans",
-        app_version="0.1.0",
+        app_version="0.2.0-rc1",
         backend_url="http://127.0.0.1:8000",
         target_language="zh-CN",
         settings_path=Path(tmp_path / "settings.json"),
@@ -1355,7 +1355,7 @@ def test_main_window_can_copy_about_info_and_request_app_folder(tmp_path):
 
     try:
         assert window.about_group.title() == "关于 ScreenTrans"
-        assert "ScreenTrans 0.1.0" in window.about_summary_label.text()
+        assert "ScreenTrans 0.2.0-rc1" in window.about_summary_label.text()
         assert str(app_folder_path) in window.about_summary_label.text()
 
         window.copy_about_button.click()
@@ -1363,7 +1363,7 @@ def test_main_window_can_copy_about_info_and_request_app_folder(tmp_path):
 
         copied = window.last_clipboard_text
         assert "ScreenTrans 版本信息" in copied
-        assert "版本：0.1.0" in copied
+        assert "版本：0.2.0-rc1" in copied
         assert "Base URL：http://127.0.0.1:8317/v1" in copied
         assert "视觉模型：vision-model" in copied
         assert "文本模型：text-model" in copied
@@ -1381,7 +1381,7 @@ def test_main_window_can_copy_safe_support_diagnostics(tmp_path):
     config_path = Path(tmp_path / "scripts" / "server.local.ps1")
     config = ClientConfig(
         app_name="ScreenTrans",
-        app_version="0.1.0",
+        app_version="0.2.0-rc1",
         backend_url="http://127.0.0.1:8000",
         target_language="zh-CN",
         settings_path=Path(tmp_path / "settings.json"),
@@ -1431,7 +1431,7 @@ def test_main_window_can_copy_safe_support_diagnostics(tmp_path):
 
         copied = window.last_clipboard_text
         assert "ScreenTrans 诊断信息" in copied
-        assert "版本：0.1.0" in copied
+        assert "版本：0.2.0-rc1" in copied
         assert "后端地址：http://127.0.0.1:8000" in copied
         assert "服务类型：openai_compatible" in copied
         assert "Base URL：http://127.0.0.1:8317/v1" in copied

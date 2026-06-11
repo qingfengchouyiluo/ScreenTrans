@@ -27,7 +27,7 @@ def test_translate_image_returns_mock_blocks_with_image_dimensions():
             "target_language": "zh-CN",
             "source_language": "auto",
             "render_mode": "overlay",
-            "client_version": "0.1.0",
+            "client_version": "0.2.0-rc1",
         },
     )
 

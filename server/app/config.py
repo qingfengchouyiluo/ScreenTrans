@@ -8,6 +8,7 @@ from shared.local_server_config import (
     LocalServerConfig,
     load_local_server_config,
 )
+from shared.version import API_APP_NAME, APP_VERSION
 
 
 @dataclass(frozen=True)
@@ -36,8 +37,8 @@ def load_config(
         else LocalServerConfig()
     )
     return ServerConfig(
-        app_name="ScreenTrans API",
-        app_version="0.1.0",
+        app_name=API_APP_NAME,
+        app_version=APP_VERSION,
         environment=os.getenv("SCREENSHOT_TRANSLATOR_ENV", "development"),
         provider=_get_provider_name(local_config, prefer_local_config),
         max_image_mb=int(os.getenv("SCREENSHOT_TRANSLATOR_MAX_IMAGE_MB", "10")),

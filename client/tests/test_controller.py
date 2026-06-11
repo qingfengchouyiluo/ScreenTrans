@@ -303,7 +303,7 @@ def create_controller(
     target_language: str = "zh-CN",
     translation_mode: str = "vision",
     translation_speed: str = "balanced",
-    client_version: str = "0.1.0",
+    client_version: str = "0.2.0-rc1",
     translation_result_sink: Callable[[TranslationResult], None] | None = None,
     state_changed_sink: Callable[[], None] | None = None,
     translation_activity_sink: Callable[[bool], None] | None = None,
@@ -633,7 +633,7 @@ def test_translate_hotkey_starts_background_task_then_pins_result():
         translation_renderer=translation_renderer,
         translation_task_runner=translation_task_runner,
         target_language="zh-CN",
-        client_version="0.1.0",
+        client_version="0.2.0-rc1",
     )
 
     controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
@@ -655,7 +655,7 @@ def test_translate_hotkey_starts_background_task_then_pins_result():
 
     translation_task_runner.complete_next()
 
-    assert translation_client.calls == [(screenshot, "zh-CN", "0.1.0")]
+    assert translation_client.calls == [(screenshot, "zh-CN", "0.2.0-rc1")]
     assert translation_client.translation_modes == ["vision"]
     assert translation_renderer.calls[0][0] is screenshot
     assert translation_renderer.calls[0][1].request_id == "mock_123"
@@ -711,7 +711,7 @@ def test_translate_hotkey_logs_current_pin_as_translation_source():
     controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
     translation_task_runner.complete_next()
 
-    assert translation_client.calls == [(pinned_screenshot, "zh-CN", "0.1.0")]
+    assert translation_client.calls == [(pinned_screenshot, "zh-CN", "0.2.0-rc1")]
     assert translation_client.translation_modes == ["vision"]
     assert "正在翻译当前贴图：220 x 160 px。" in messages
 
@@ -754,7 +754,7 @@ def test_translate_hotkey_uses_original_source_when_pin_shows_translated_image()
 
     controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
 
-    assert translation_client.calls == [(original_screenshot, "zh-CN", "0.1.0")]
+    assert translation_client.calls == [(original_screenshot, "zh-CN", "0.2.0-rc1")]
     assert "正在翻译当前贴图：220 x 160 px。" in messages
 
 
@@ -934,8 +934,8 @@ def test_translate_hotkey_cache_is_separated_by_target_language():
     controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
 
     assert translation_client.calls == [
-        (screenshot, "zh-CN", "0.1.0"),
-        (screenshot, "ja", "0.1.0"),
+        (screenshot, "zh-CN", "0.2.0-rc1"),
+        (screenshot, "ja", "0.2.0-rc1"),
     ]
 
 
@@ -1176,7 +1176,7 @@ def test_translate_hotkey_uses_updated_target_language():
     controller.set_target_language("ja")
     controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
 
-    assert translation_client.calls == [(screenshot, "ja", "0.1.0")]
+    assert translation_client.calls == [(screenshot, "ja", "0.2.0-rc1")]
     assert messages[-1] == "翻译请求完成：已更新贴图。"
 
 
@@ -1200,7 +1200,7 @@ def test_translate_hotkey_uses_updated_translation_mode():
     controller.set_translation_mode("ocr_text")
     controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
 
-    assert translation_client.calls == [(screenshot, "zh-CN", "0.1.0")]
+    assert translation_client.calls == [(screenshot, "zh-CN", "0.2.0-rc1")]
     assert translation_client.translation_modes == ["ocr_text"]
     assert any("当前翻译模式：OCR 快速模式。" in message for message in messages)
     assert any(
@@ -1598,7 +1598,7 @@ def test_cancel_translation_ignores_late_background_result():
     assert messages[-1] == (
         "已取消当前翻译；后台请求如果稍后返回，将不会更新贴图或历史记录。"
     )
-    assert translation_client.calls == [(screenshot, "zh-CN", "0.1.0")]
+    assert translation_client.calls == [(screenshot, "zh-CN", "0.2.0-rc1")]
     assert translation_renderer.calls == []
     assert pin_manager.pinned_screenshots == []
     assert observed_results == []

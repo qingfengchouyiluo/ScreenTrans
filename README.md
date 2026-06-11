@@ -151,13 +151,19 @@ dist\windows\ScreenTrans-portable
 dist\windows\ScreenTrans-portable.zip
 ```
 
+The portable package includes:
+
+- `Start ScreenTrans.bat`: normal user startup.
+- `Run Diagnostics.bat`: double-click diagnostics for missing files, executable smoke tests, and backend health.
+- `RELEASE-MANIFEST.json`: release version, build time, package file list, and excluded secret/image categories.
+
 Verify the generated package:
 
 ```powershell
 .\scripts\verify-release.ps1
 ```
 
-The release verifier checks required executables, launchers, README, trial guide, local-secret exclusions, and packaged executable smoke tests. Real API keys are not included in the repository or release package.
+The release verifier checks required executables, launchers, diagnostics entrypoints, README, trial guide, release manifest, local-secret exclusions, and packaged executable smoke tests. Real API keys are not included in the repository or release package.
 
 ## Brand Assets
 
@@ -177,5 +183,5 @@ The formal app logo and icon assets live under `client/app/assets/`:
 - The backend supports `mock`, `openai_compatible`, and `cpamc` translation providers.
 - OCR fast mode can use a separate text translation model for better speed.
 - The client can save API configuration locally and ask the backend to reload it automatically.
-- The portable package includes `Start ScreenTrans.bat`, `README.txt`, and `TRIAL-GUIDE.txt` for trial users.
+- The portable package includes `Start ScreenTrans.bat`, `Run Diagnostics.bat`, `README.txt`, `TRIAL-GUIDE.txt`, and `RELEASE-MANIFEST.json` for trial users.
 - API keys must never be placed in the client.

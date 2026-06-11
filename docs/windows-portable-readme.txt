@@ -6,6 +6,8 @@ ScreenTrans Windows 便携版使用说明
 3. 脚本会先检查本机 8000 端口的后端服务；如果后端没有运行，会自动启动后端，然后启动客户端。
 4. 如果检测到旧的 ScreenTrans 后端配置和当前本地 API 配置不一致，脚本会自动重启 ScreenTrans 后端。
 5. 也可以右键 start-packaged.ps1，选择“使用 PowerShell 运行”。
+6. 如果启动、后端连接或翻译异常，可以双击 Run Diagnostics.bat 做本地自检。
+7. RELEASE-MANIFEST.json 记录当前发布包版本、构建时间和关键文件列表。
 
 二、第一次配置 API
 1. ScreenTrans 主窗口打开后，在 API 配置区域选择 OpenAI 兼容。
@@ -29,9 +31,10 @@ ScreenTrans Windows 便携版使用说明
 
 四、后端未连接的排查
 1. 确认是通过 Start ScreenTrans.bat 启动，而不是只双击 ScreenTrans.exe。
-2. 如果客户端显示后端不可用，关闭软件后重新运行 Start ScreenTrans.bat。
-3. 如果 8000 端口被其他程序占用，可以先关闭占用端口的程序，再重新启动。
-4. 如果真实 API 不生效，打开客户端设置，检查 Base URL、API Key、模型名称，保存后点击“测试 API”。
-5. 如果保存后客户端提示后端没有重新加载配置，再关闭软件并重新运行 Start ScreenTrans.bat。
-6. 需要发给开发者排查时，可以点击“复制诊断信息”；诊断内容会隐藏 API Key，不会复制截图原图。
-7. 如果要把软件发给别人，不要把 scripts\server.local.ps1 一起发出去，因为它可能包含你的 API Key。
+2. 双击 Run Diagnostics.bat，查看是否缺少文件、客户端/后端 smoke test 是否通过、后端健康状态是否正常。
+3. 如果客户端显示后端不可用，关闭软件后重新运行 Start ScreenTrans.bat。
+4. 如果 8000 端口被其他程序占用，可以先关闭占用端口的程序，再重新启动。
+5. 如果真实 API 不生效，打开客户端设置，检查 Base URL、API Key、模型名称，保存后点击“测试 API”。
+6. 如果保存后客户端提示后端没有重新加载配置，再关闭软件并重新运行 Start ScreenTrans.bat。
+7. 需要发给开发者排查时，可以点击“复制诊断信息”，并附上 RELEASE-MANIFEST.json；诊断内容会隐藏 API Key，不会复制截图原图。
+8. 如果要把软件发给别人，不要把 scripts\server.local.ps1 一起发出去，因为它可能包含你的 API Key。

@@ -20,8 +20,11 @@ def test_build_windows_dry_run_reports_expected_artifacts():
     assert "DryRun: would build ScreenTransBackend.exe" in result.stdout
     assert "DryRun: would write start-packaged.ps1" in result.stdout
     assert "DryRun: would write Start ScreenTrans.bat" in result.stdout
+    assert "DryRun: would write diagnose.ps1" in result.stdout
+    assert "DryRun: would write Run Diagnostics.bat" in result.stdout
     assert "DryRun: would write README.txt" in result.stdout
     assert "DryRun: would write TRIAL-GUIDE.txt" in result.stdout
+    assert "DryRun: would write RELEASE-MANIFEST.json" in result.stdout
     assert "DryRun: would create portable package directory" in result.stdout
     assert "DryRun: would create portable zip" in result.stdout
     assert "dist\\windows\\ScreenTrans" in result.stdout
@@ -61,10 +64,34 @@ def test_build_windows_script_creates_portable_release_artifacts():
     assert "ScreenTrans-portable" in content
     assert "ScreenTrans-portable.zip" in content
     assert "Start ScreenTrans.bat" in content
+    assert "Run Diagnostics.bat" in content
+    assert "diagnose.ps1" in content
     assert "README.txt" in content
     assert "TRIAL-GUIDE.txt" in content
+    assert "RELEASE-MANIFEST.json" in content
     assert "docs\\trial-guide.txt" in content
     assert "Compress-Archive" in content
+
+
+def test_build_windows_script_writes_release_version_manifest():
+    content = SCRIPT.read_text(encoding="utf-8")
+
+    assert "from shared.version import APP_VERSION" in content
+    assert "from shared.version import RELEASE_CHANNEL" in content
+    assert "Write-ReleaseManifest" in content
+    assert "built_at_utc" in content
+    assert "ScreenTransBackend.exe" in content
+
+
+def test_build_windows_script_writes_diagnostics_entrypoints():
+    content = SCRIPT.read_text(encoding="utf-8")
+
+    assert "Write-DiagnosticsScript" in content
+    assert "Write-DiagnosticsBatchLauncher" in content
+    assert "ScreenTrans diagnostics" in content
+    assert "client smoke test" in content
+    assert "backend smoke test" in content
+    assert "running backend health" in content
 
 
 def test_build_windows_script_removes_legacy_release_artifacts():
@@ -115,6 +142,8 @@ def test_portable_readme_uses_current_launcher_names():
 
 def test_portable_readme_describes_auto_api_reload():
     content = PORTABLE_README.read_text(encoding="utf-8")
+    assert "Run Diagnostics.bat" in content
+    assert "RELEASE-MANIFEST.json" in content
 
     assert "保存后后端通常会自动重新加载配置" in content
     assert "测试后端" in content
@@ -131,6 +160,8 @@ def test_portable_readme_describes_auto_api_reload():
 
 def test_trial_guide_is_plain_user_facing_and_secret_free():
     content = TRIAL_GUIDE.read_text(encoding="utf-8")
+    assert "Run Diagnostics.bat" in content
+    assert "RELEASE-MANIFEST.json" in content
 
     assert "ScreenTrans 试用说明" in content
     assert "双击 Start ScreenTrans.bat" in content
@@ -149,6 +180,25 @@ def test_verify_release_dry_run_reports_expected_checks():
     assert "DryRun: would verify portable release package" in result.stdout
     assert "launchers, README, trial guide" in result.stdout
     assert "executable smoke tests" in result.stdout
+
+
+def test_verify_release_script_checks_release_manifest():
+    content = VERIFY_SCRIPT.read_text(encoding="utf-8")
+
+    assert "RELEASE-MANIFEST.json" in content
+    assert "ConvertFrom-Json" in content
+    assert "missing version" in content
+    assert "ScreenTransBackend.exe" in content
+
+
+def test_verify_release_script_checks_diagnostics_entrypoints():
+    content = VERIFY_SCRIPT.read_text(encoding="utf-8")
+
+    assert "Run Diagnostics.bat" in content
+    assert "diagnose.ps1" in content
+    assert "client smoke test" in content
+    assert "backend smoke test" in content
+    assert "running backend health" in content
 
 
 def test_verify_release_script_does_not_embed_api_keys():

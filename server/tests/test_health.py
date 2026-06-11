@@ -10,7 +10,7 @@ from server.app.main import create_app
 def make_server_config(provider: str = "mock") -> ServerConfig:
     return ServerConfig(
         app_name="ScreenTrans API",
-        app_version="0.1.0",
+        app_version="0.2.0-rc1",
         environment="test",
         provider=provider,
         max_image_mb=10,
@@ -116,7 +116,7 @@ def test_health_endpoint_returns_openai_compatible_metadata_without_api_key():
         create_app(
             ServerConfig(
                 app_name="ScreenTrans API",
-                app_version="0.1.0",
+                app_version="0.2.0-rc1",
                 environment="test",
                 provider="openai_compatible",
                 max_image_mb=10,

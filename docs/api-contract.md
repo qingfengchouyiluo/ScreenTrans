@@ -17,7 +17,7 @@ Response:
 {
   "status": "ok",
   "app": "ScreenTrans API",
-  "version": "0.1.0",
+  "version": "0.2.0-rc1",
   "provider": "openai_compatible",
   "real_api": true,
   "provider_configured": true,
@@ -42,7 +42,7 @@ Fields:
 - `target_language`: required target language code, such as `zh-CN`, `en`, `ja`, `ko`.
 - `source_language`: optional source language, default `auto`.
 - `render_mode`: optional render mode, default `overlay`.
-- `client_version`: optional client version, default `0.1.0`.
+- `client_version`: optional client version, default `0.2.0-rc1`.
 
 Response:
 
