@@ -156,6 +156,24 @@ function Test-BackendMatchesLocalConfig {
             "CPAMC_TEXT_MODEL",
             "OPENAI_TEXT_MODEL"
         )
+        $ExpectedTextTimeoutRaw = Get-OptionalEnvironmentValue -Names @(
+            "OPENAI_COMPATIBLE_TEXT_TIMEOUT_SECONDS"
+        )
+        $ExpectedTextRetryRaw = Get-OptionalEnvironmentValue -Names @(
+            "OPENAI_COMPATIBLE_TEXT_RETRY"
+        )
+        if ([string]::IsNullOrWhiteSpace($ExpectedTextTimeoutRaw)) {
+            $ExpectedTextTimeout = 30.0
+        }
+        else {
+            try {
+                $ExpectedTextTimeout = [double]$ExpectedTextTimeoutRaw
+            }
+            catch {
+                $ExpectedTextTimeout = 30.0
+            }
+        }
+        $ExpectedTextRetry = $ExpectedTextRetryRaw.Trim().ToLowerInvariant() -in @("1", "true", "yes", "on")
         if (([string]$Health.openai_compatible_base_url).Trim() -ne $ExpectedBaseUrl) {
             return $false
         }
@@ -165,6 +183,14 @@ function Test-BackendMatchesLocalConfig {
         }
 
         if (([string]$Health.openai_compatible_text_model).Trim() -ne $ExpectedTextModel) {
+            return $false
+        }
+
+        if ([math]::Abs(([double]$Health.openai_compatible_text_timeout_seconds) - $ExpectedTextTimeout) -gt 0.001) {
+            return $false
+        }
+
+        if ([bool]$Health.openai_compatible_text_retry_enabled -ne $ExpectedTextRetry) {
             return $false
         }
     }

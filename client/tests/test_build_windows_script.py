@@ -93,6 +93,10 @@ def test_packaged_launcher_restarts_stale_screentrans_backend():
     assert "openai_compatible_base_url" in content
     assert "openai_compatible_model" in content
     assert "openai_compatible_text_model" in content
+    assert "openai_compatible_text_timeout_seconds" in content
+    assert "openai_compatible_text_retry_enabled" in content
+    assert "OPENAI_COMPATIBLE_TEXT_TIMEOUT_SECONDS" in content
+    assert "OPENAI_COMPATIBLE_TEXT_RETRY" in content
 
 
 def test_portable_readme_uses_current_launcher_names():

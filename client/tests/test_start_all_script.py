@@ -94,6 +94,17 @@ def test_start_all_script_does_not_embed_api_keys():
     assert "sk-" not in content
 
 
+def test_start_all_script_compares_text_timeout_and_retry_config():
+    content = SCRIPT.read_text(encoding="utf-8")
+
+    assert "openai_compatible_text_timeout_seconds" in content
+    assert "openai_compatible_text_retry_enabled" in content
+    assert "OPENAI_COMPATIBLE_TEXT_TIMEOUT_SECONDS" in content
+    assert "OPENAI_COMPATIBLE_TEXT_RETRY" in content
+    assert "ExpectedTextTimeout" in content
+    assert "ExpectedTextRetry" in content
+
+
 def _run_start_all(
     *args: str,
     script: Path = SCRIPT,
