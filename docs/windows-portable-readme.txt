@@ -4,7 +4,8 @@ ScreenTrans Windows 便携版使用说明
 1. 解压整个文件夹，不要只单独拿出 exe。
 2. 双击 Start ScreenTrans.bat。
 3. 脚本会先检查本机 8000 端口的后端服务；如果后端没有运行，会自动启动后端，然后启动客户端。
-4. 也可以右键 start-packaged.ps1，选择“使用 PowerShell 运行”。
+4. 如果检测到旧的 ScreenTrans 后端配置和当前本地 API 配置不一致，脚本会自动重启 ScreenTrans 后端。
+5. 也可以右键 start-packaged.ps1，选择“使用 PowerShell 运行”。
 
 二、第一次配置 API
 1. ScreenTrans 主窗口打开后，在 API 配置区域选择 OpenAI 兼容。

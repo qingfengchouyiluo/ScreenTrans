@@ -80,6 +80,21 @@ def test_build_windows_script_writes_relative_batch_launcher():
     assert "%~dp0start-packaged.ps1" not in content
 
 
+def test_packaged_launcher_restarts_stale_screentrans_backend():
+    content = SCRIPT.read_text(encoding="utf-8")
+
+    assert "Get-BackendHealth" in content
+    assert "Test-BackendMatchesLocalConfig" in content
+    assert "Restart-ExistingScreenTransBackend" in content
+    assert "ScreenTrans API" in content
+    assert "Backend config changed" in content
+    assert "Stop-Process -Id $ListenerProcessId -Force" in content
+    assert "not a recognizable ScreenTrans backend" in content
+    assert "openai_compatible_base_url" in content
+    assert "openai_compatible_model" in content
+    assert "openai_compatible_text_model" in content
+
+
 def test_portable_readme_uses_current_launcher_names():
     content = PORTABLE_README.read_text(encoding="utf-8")
 
@@ -99,6 +114,8 @@ def test_portable_readme_describes_auto_api_reload():
     assert "清空日志" in content
     assert "系统托盘" in content
     assert "取消翻译" in content
+    assert "旧的 ScreenTrans 后端配置" in content
+    assert "自动重启 ScreenTrans 后端" in content
     assert "关闭软件，再重新双击 Start ScreenTrans.bat" not in content
     assert "保存并重启" not in content
 
