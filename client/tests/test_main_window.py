@@ -1279,6 +1279,7 @@ def test_main_window_can_copy_safe_support_diagnostics(tmp_path):
         )
         window.set_last_request_id("request_latest")
         window.record_system_message("诊断测试日志")
+        window.record_system_message("误粘贴的 Key：secret-api-key")
 
         window.copy_diagnostics_button.click()
 
@@ -1295,6 +1296,7 @@ def test_main_window_can_copy_safe_support_diagnostics(tmp_path):
         assert "最近译文摘要" in copied
         assert "诊断测试日志" in copied
         assert "secret-api-key" not in copied
+        assert "误粘贴的 Key：[已隐藏]" in copied
         assert "已复制诊断信息" in window.event_log.toPlainText()
     finally:
         window.close()

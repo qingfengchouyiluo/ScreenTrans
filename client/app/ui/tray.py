@@ -1573,7 +1573,7 @@ class ClientMainWindow(QMainWindow):
             else "暂无翻译历史"
         )
         log_text = self.event_log.toPlainText().strip() or "暂无日志"
-        return "\n".join(
+        raw_text = "\n".join(
             [
                 "ScreenTrans 诊断信息",
                 f"版本：{self.config.app_version}",
@@ -1606,6 +1606,14 @@ class ClientMainWindow(QMainWindow):
                 log_text,
             ]
         )
+        return self._redact_support_diagnostics(raw_text)
+
+    def _redact_support_diagnostics(self, text: str) -> str:
+        api_key = self.config.local_server_config.api_key.strip()
+        if not api_key:
+            return text
+
+        return text.replace(api_key, "[已隐藏]")
 
     def _set_clipboard_text(self, text: str) -> None:
         self.last_clipboard_text = text
