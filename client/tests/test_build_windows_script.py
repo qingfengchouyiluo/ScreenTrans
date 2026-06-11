@@ -27,9 +27,11 @@ def test_build_windows_dry_run_reports_expected_artifacts():
     assert "DryRun: would write RELEASE-MANIFEST.json" in result.stdout
     assert "DryRun: would create portable package directory" in result.stdout
     assert "DryRun: would create portable zip" in result.stdout
+    assert "DryRun: would write portable zip SHA256" in result.stdout
     assert "dist\\windows\\ScreenTrans" in result.stdout
     assert "dist\\windows\\ScreenTrans-portable" in result.stdout
     assert "dist\\windows\\ScreenTrans-portable.zip" in result.stdout
+    assert "dist\\windows\\ScreenTrans-portable.zip.sha256" in result.stdout
 
 
 def test_build_windows_script_does_not_embed_api_keys():
@@ -63,6 +65,7 @@ def test_build_windows_script_creates_portable_release_artifacts():
 
     assert "ScreenTrans-portable" in content
     assert "ScreenTrans-portable.zip" in content
+    assert "ScreenTrans-portable.zip.sha256" in content
     assert "Start ScreenTrans.bat" in content
     assert "Run Diagnostics.bat" in content
     assert "diagnose.ps1" in content
@@ -71,6 +74,8 @@ def test_build_windows_script_creates_portable_release_artifacts():
     assert "RELEASE-MANIFEST.json" in content
     assert "docs\\trial-guide.txt" in content
     assert "Compress-Archive" in content
+    assert "Write-PortableZipHash" in content
+    assert "Get-FileHash" in content
 
 
 def test_build_windows_script_writes_release_version_manifest():
@@ -80,6 +85,7 @@ def test_build_windows_script_writes_release_version_manifest():
     assert "from shared.version import RELEASE_CHANNEL" in content
     assert "Write-ReleaseManifest" in content
     assert "built_at_utc" in content
+    assert "sha256" in content
     assert "ScreenTransBackend.exe" in content
 
 
@@ -188,7 +194,19 @@ def test_verify_release_script_checks_release_manifest():
     assert "RELEASE-MANIFEST.json" in content
     assert "ConvertFrom-Json" in content
     assert "missing version" in content
+    assert "missing sha256" in content
+    assert "invalid sha256" in content
     assert "ScreenTransBackend.exe" in content
+
+
+def test_verify_release_script_checks_zip_hash_and_entries():
+    content = VERIFY_SCRIPT.read_text(encoding="utf-8")
+
+    assert "portable zip SHA256" in content
+    assert "Get-FileHash" in content
+    assert "System.IO.Compression.ZipFile" in content
+    assert "Assert-ZipContains" in content
+    assert "Run Diagnostics.bat" in content
 
 
 def test_verify_release_script_checks_diagnostics_entrypoints():

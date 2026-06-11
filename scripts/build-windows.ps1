@@ -23,8 +23,10 @@ $WorkRoot = Join-Path $BuildRoot "work"
 $RelativePackageDir = "dist\windows\ScreenTrans"
 $PortableDir = Join-Path $WindowsDist "ScreenTrans-portable"
 $PortableZip = Join-Path $WindowsDist "ScreenTrans-portable.zip"
+$PortableZipSha256 = Join-Path $WindowsDist "ScreenTrans-portable.zip.sha256"
 $RelativePortableDir = "dist\windows\ScreenTrans-portable"
 $RelativePortableZip = "dist\windows\ScreenTrans-portable.zip"
+$RelativePortableZipSha256 = "dist\windows\ScreenTrans-portable.zip.sha256"
 $ClientIcon = Join-Path $Root "client\app\assets\icons\screentrans.ico"
 $ClientAssets = Join-Path $Root "client\app\assets"
 $ClientAssetsData = "{0};client\app\assets" -f $ClientAssets
@@ -496,9 +498,11 @@ function New-ReleaseFileEntry {
 
     $Path = Join-Path $PackageRoot $RelativePath
     $Item = Get-Item -LiteralPath $Path
+    $Hash = Get-FileHash -LiteralPath $Path -Algorithm SHA256
     return [ordered]@{
         path = $RelativePath
         bytes = $Item.Length
+        sha256 = $Hash.Hash.ToLowerInvariant()
     }
 }
 
@@ -541,9 +545,19 @@ function New-PortablePackage {
         Remove-Item -LiteralPath $PortableZip -Force
     }
 
+    if (Test-Path $PortableZipSha256) {
+        Remove-Item -LiteralPath $PortableZipSha256 -Force
+    }
+
     New-Item -ItemType Directory -Force -Path $PortableDir | Out-Null
     Copy-Item -Path (Join-Path $PackageDir "*") -Destination $PortableDir -Recurse -Force
     Compress-Archive -Path $PortableDir -DestinationPath $PortableZip -Force
+}
+
+function Write-PortableZipHash {
+    $Hash = Get-FileHash -LiteralPath $PortableZip -Algorithm SHA256
+    $Line = "{0}  {1}" -f $Hash.Hash.ToLowerInvariant(), (Split-Path -Leaf $PortableZip)
+    Set-Content -Path $PortableZipSha256 -Value $Line -Encoding ASCII
 }
 
 function Remove-LegacyReleaseArtifacts {
@@ -619,10 +633,12 @@ if ($DryRun) {
     Write-Host "DryRun: would write RELEASE-MANIFEST.json"
     Write-Host "DryRun: would create portable package directory"
     Write-Host "DryRun: would create portable zip"
+    Write-Host "DryRun: would write portable zip SHA256"
     Write-Host "DryRun: would remove legacy ScreenshotTranslator artifacts"
     Write-Host ("DryRun: package directory {0}" -f $RelativePackageDir)
     Write-Host ("DryRun: portable package directory {0}" -f $RelativePortableDir)
     Write-Host ("DryRun: portable zip {0}" -f $RelativePortableZip)
+    Write-Host ("DryRun: portable zip SHA256 {0}" -f $RelativePortableZipSha256)
     return
 }
 
@@ -667,8 +683,10 @@ Write-ReleaseReadme -Path (Join-Path $PackageDir "README.txt")
 Write-TrialGuide -Path (Join-Path $PackageDir "TRIAL-GUIDE.txt")
 Write-ReleaseManifest -Path (Join-Path $PackageDir $ReleaseManifestName)
 New-PortablePackage
+Write-PortableZipHash
 
 Write-Host ("Built package: {0}" -f $RelativePackageDir)
 Write-Host ("Built portable package: {0}" -f $RelativePortableDir)
 Write-Host ("Built portable zip: {0}" -f $RelativePortableZip)
+Write-Host ("Built portable zip SHA256: {0}" -f $RelativePortableZipSha256)
 Write-Host "Use Start ScreenTrans.bat for normal startup."

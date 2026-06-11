@@ -17,6 +17,7 @@ if ([string]::IsNullOrWhiteSpace($PackageRoot)) {
 if ([string]::IsNullOrWhiteSpace($ZipPath)) {
     $ZipPath = Join-Path $Root 'dist\windows\ScreenTrans-portable.zip'
 }
+$ZipHashPath = $ZipPath + '.sha256'
 
 function Assert-Exists {
     param([string]$Path, [string]$Label)
@@ -54,6 +55,14 @@ function Invoke-ExecutableSmokeTest {
     }
 }
 
+function Assert-ZipContains {
+    param([string[]]$Entries, [string]$LeafName)
+    $Match = $Entries | Where-Object { $_.Replace('\', '/').EndsWith('/' + $LeafName) -or $_ -eq $LeafName }
+    if ($null -eq $Match) {
+        throw ('Portable zip is missing expected entry: ' + $LeafName)
+    }
+}
+
 if ($DryRun) {
     Write-Host 'DryRun: would verify portable release package'
     Write-Host ('DryRun: package root ' + $PackageRoot)
@@ -84,12 +93,32 @@ Assert-Exists -Path $Readme -Label 'README'
 Assert-Exists -Path $TrialGuide -Label 'trial guide'
 Assert-Exists -Path $ReleaseManifest -Label 'release manifest'
 Assert-Exists -Path $ZipPath -Label 'portable zip'
+Assert-Exists -Path $ZipHashPath -Label 'portable zip SHA256'
 Assert-NotExists -Path $LocalConfig -Label 'local API config file'
 
 $ZipItem = Get-Item -LiteralPath $ZipPath
 if ($ZipItem.Length -le 0) {
     throw ('Portable zip is empty: ' + $ZipPath)
 }
+
+$ExpectedZipHashLine = (Get-Content -Raw -Encoding ASCII -Path $ZipHashPath).Trim()
+$ActualZipHash = (Get-FileHash -LiteralPath $ZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+Assert-TextContains -Text $ExpectedZipHashLine -Expected $ActualZipHash -Label 'portable zip SHA256'
+
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$ZipArchive = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
+try {
+    $ZipEntries = @($ZipArchive.Entries | ForEach-Object { $_.FullName })
+}
+finally {
+    $ZipArchive.Dispose()
+}
+Assert-ZipContains -Entries $ZipEntries -LeafName 'ScreenTrans.exe'
+Assert-ZipContains -Entries $ZipEntries -LeafName 'ScreenTransBackend.exe'
+Assert-ZipContains -Entries $ZipEntries -LeafName 'Start ScreenTrans.bat'
+Assert-ZipContains -Entries $ZipEntries -LeafName 'Run Diagnostics.bat'
+Assert-ZipContains -Entries $ZipEntries -LeafName 'diagnose.ps1'
+Assert-ZipContains -Entries $ZipEntries -LeafName 'RELEASE-MANIFEST.json'
 
 $LauncherText = Get-Content -Raw -Encoding UTF8 -Path $PowerShellLauncher
 Assert-TextContains -Text $LauncherText -Expected 'Restart-ExistingScreenTransBackend' -Label 'start-packaged.ps1'
@@ -128,6 +157,14 @@ Assert-TextDoesNotContain -Text $ManifestText -Unexpected $ForbiddenApiKeyName -
 Assert-TextDoesNotContain -Text $ManifestText -Unexpected $ForbiddenKeyPrefix -Label 'RELEASE-MANIFEST.json'
 if ([string]::IsNullOrWhiteSpace([string]$ManifestPayload.version)) {
     throw 'RELEASE-MANIFEST.json is missing version'
+}
+foreach ($FileEntry in $ManifestPayload.files) {
+    if ([string]::IsNullOrWhiteSpace([string]$FileEntry.sha256)) {
+        throw ('RELEASE-MANIFEST.json file entry is missing sha256: ' + $FileEntry.path)
+    }
+    if (([string]$FileEntry.sha256).Length -ne 64) {
+        throw ('RELEASE-MANIFEST.json file entry has invalid sha256: ' + $FileEntry.path)
+    }
 }
 
 if (-not $SkipExeSmoke) {
