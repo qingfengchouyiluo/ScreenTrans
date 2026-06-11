@@ -336,6 +336,7 @@ def test_main_window_home_quick_actions_are_clear_and_operable(tmp_path):
         assert window.home_pin_button.text() == "固定贴图"
         assert window.home_translate_button.text() == "立即翻译"
         assert window.home_copy_log_button.text() == "复制日志"
+        assert window.home_clear_log_button.text() == "清空日志"
         assert window.home_cancel_translation_button.text() == "取消翻译"
         assert not window.home_cancel_translation_button.isEnabled()
         assert window.home_settings_button.text() == "配置设置"
@@ -344,6 +345,9 @@ def test_main_window_home_quick_actions_are_clear_and_operable(tmp_path):
         window.home_copy_log_button.click()
         assert "当前状态：正在翻译测试。" in window.last_clipboard_text
         assert "测试日志内容。" in window.last_clipboard_text
+        window.home_clear_log_button.click()
+        assert "测试日志内容。" not in window.event_log.toPlainText()
+        assert "已清空运行日志" in window.event_log.toPlainText()
 
         window.home_capture_button.click()
         window.home_pin_button.click()
@@ -359,6 +363,34 @@ def test_main_window_home_quick_actions_are_clear_and_operable(tmp_path):
 
         assert actions == ["capture", "pin", "translate", "cancel"]
         assert window.page_stack.currentWidget() is window.settings_page
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_main_window_event_log_keeps_recent_entries_only(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.1.0",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=Path(tmp_path / "server.local.ps1"),
+        local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
+    )
+    window = ClientMainWindow(config)
+
+    try:
+        for index in range(360):
+            window.record_system_message(f"日志 {index}")
+
+        log_text = window.event_log.toPlainText()
+
+        assert "日志 0" not in log_text
+        assert "日志 359" in log_text
+        assert window.event_log.document().blockCount() <= 300
     finally:
         window.close()
         app.processEvents()

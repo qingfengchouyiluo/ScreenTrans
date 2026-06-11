@@ -327,6 +327,7 @@ class ClientMainWindow(QMainWindow):
         self.event_log.setObjectName("EventLog")
         self.event_log.setReadOnly(True)
         self.event_log.setMinimumHeight(96)
+        self.event_log.document().setMaximumBlockCount(300)
 
         close_button = QPushButton("隐藏")
         close_button.clicked.connect(self.hide)
@@ -607,6 +608,10 @@ class ClientMainWindow(QMainWindow):
         )
         self._set_clipboard_text(copied_text)
         self.record_system_message("已复制运行日志。")
+
+    def clear_event_log(self) -> None:
+        self.event_log.clear()
+        self.record_system_message("已清空运行日志。")
 
     def _target_language_index_changed(self, _index: int) -> None:
         self.home_language_value_label.setText(self._current_target_language_label())
@@ -1126,6 +1131,9 @@ class ClientMainWindow(QMainWindow):
         self.home_copy_log_button = QPushButton("复制日志")
         self.home_copy_log_button.setProperty("commandButton", True)
         self.home_copy_log_button.clicked.connect(self.copy_event_log_to_clipboard)
+        self.home_clear_log_button = QPushButton("清空日志")
+        self.home_clear_log_button.setProperty("commandButton", True)
+        self.home_clear_log_button.clicked.connect(self.clear_event_log)
         self.home_cancel_translation_button = QPushButton("取消翻译")
         self.home_cancel_translation_button.setProperty("commandButton", True)
         self.home_cancel_translation_button.setEnabled(False)
@@ -1139,6 +1147,7 @@ class ClientMainWindow(QMainWindow):
         header_layout.addWidget(title_label)
         header_layout.addStretch()
         header_layout.addWidget(self.home_copy_log_button)
+        header_layout.addWidget(self.home_clear_log_button)
         header_layout.addWidget(self.home_cancel_translation_button)
 
         layout = QVBoxLayout()
