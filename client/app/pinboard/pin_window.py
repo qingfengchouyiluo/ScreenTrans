@@ -100,6 +100,14 @@ class PinWindow(QWidget):
         else:
             self._set_image(self._primary_screenshot)
 
+    def toggle_image_with_feedback(self) -> None:
+        if self._alternate_screenshot is None:
+            self._log("当前贴图没有可切换的原图/译图。")
+            return
+
+        self.toggle_image()
+        self._log(f"已切换贴图显示：{self._current_image_label()}。")
+
     def _set_image(self, screenshot: CapturedScreenshot) -> None:
         self._current_screenshot = screenshot
         self._base_pixmap = self._load_pixmap(screenshot)
@@ -155,6 +163,12 @@ class PinWindow(QWidget):
 
     def create_context_menu(self) -> QMenu:
         menu = QMenu(self)
+        toggle_action = menu.addAction("切换原图/译图")
+        toggle_action.setEnabled(self._alternate_screenshot is not None)
+        toggle_action.triggered.connect(
+            lambda _checked=False: self.toggle_image_with_feedback()
+        )
+        menu.addSeparator()
         copy_action = menu.addAction("复制图片")
         copy_action.triggered.connect(lambda _checked=False: self.copy_current_image())
         save_action = menu.addAction("保存图片")
@@ -176,6 +190,13 @@ class PinWindow(QWidget):
     def _log(self, message: str) -> None:
         if self._message_sink is not None:
             self._message_sink(message)
+
+    def _current_image_label(self) -> str:
+        if self._alternate_screenshot is None:
+            return "当前图"
+        if self._current_screenshot is self._alternate_screenshot:
+            return "原图"
+        return "译图"
 
     def _apply_scaled_pixmap(self) -> None:
         width = max(1, round(self._base_pixmap.width() * self._scale_factor))
@@ -261,6 +282,11 @@ class PinWindow(QWidget):
         event.accept()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() == Qt.Key.Key_Space:
+            self.toggle_image_with_feedback()
+            event.accept()
+            return
+
         if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
             if event.key() == Qt.Key.Key_C:
                 self.copy_current_image()

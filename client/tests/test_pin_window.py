@@ -108,9 +108,20 @@ def test_pin_window_context_menu_exposes_image_actions():
 
     try:
         menu = window.create_context_menu()
-        actions = [action.text() for action in menu.actions()]
+        actions = [
+            action.text()
+            for action in menu.actions()
+            if not action.isSeparator()
+        ]
 
-        assert actions == ["复制图片", "保存图片", "重置大小", "关闭贴图"]
+        assert actions == [
+            "切换原图/译图",
+            "复制图片",
+            "保存图片",
+            "重置大小",
+            "关闭贴图",
+        ]
+        assert menu.actions()[0].isEnabled() is False
     finally:
         menu.close()
         window.close()
@@ -146,6 +157,41 @@ def test_pin_window_copy_and_save_actions_use_current_image():
             "已保存贴图：24 x 18 px。",
         ]
     finally:
+        window.close()
+        app.processEvents()
+
+
+def test_pin_window_context_menu_and_space_toggle_original_translation():
+    app = QApplication.instance() or QApplication([])
+    original = make_png_screenshot((240, 240, 240))
+    translated = make_png_screenshot((20, 120, 220))
+    messages: list[str] = []
+    window = PinWindow(
+        translated,
+        alternate_screenshot=original,
+        message_sink=messages.append,
+    )
+
+    try:
+        menu = window.create_context_menu()
+        actions = {action.text(): action for action in menu.actions()}
+        assert actions["切换原图/译图"].isEnabled() is True
+
+        actions["切换原图/译图"].trigger()
+        assert window.current_screenshot is original
+        assert messages[-1] == "已切换贴图显示：原图。"
+
+        window.keyPressEvent(
+            QKeyEvent(
+                QEvent.Type.KeyPress,
+                Qt.Key.Key_Space,
+                Qt.KeyboardModifier.NoModifier,
+            )
+        )
+        assert window.current_screenshot is translated
+        assert messages[-1] == "已切换贴图显示：译图。"
+    finally:
+        menu.close()
         window.close()
         app.processEvents()
 
