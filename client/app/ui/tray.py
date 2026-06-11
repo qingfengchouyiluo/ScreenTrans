@@ -284,7 +284,7 @@ class ClientMainWindow(QMainWindow):
             "视觉模型：接口里实际可用的看图模型名称。\n"
             "文本翻译模型：OCR 快速模式优先使用的文本模型，可留空回退到视觉模型。\n"
             "文本超时秒数：OCR 快速模式里文本模型最多等待多久，建议 15-45 秒。\n"
-            "保存后请重启后端或重新运行 Start ScreenTrans.bat。"
+            "保存后后端通常会自动重新加载配置；如果提示加载失败，再重新运行 Start ScreenTrans.bat。"
         )
         self.first_use_help_label.setWordWrap(True)
         help_buttons_layout = QHBoxLayout()
@@ -708,14 +708,14 @@ class ClientMainWindow(QMainWindow):
         if provider == "mock" or real_api is False:
             self.setup_status_label.setText(
                 "当前正在使用模拟翻译。若要翻译真实截图，请先配置 API：在 API 配置中选择 "
-                "OpenAI 兼容，填写 Base URL、API Key、视觉模型和文本翻译模型，然后保存并重启后端。"
+                "OpenAI 兼容，填写 Base URL、API Key、视觉模型和文本翻译模型，然后保存 API 配置。"
             )
             return
 
         if real_api and provider_configured is False:
             self.setup_status_label.setText(
                 "真实 API 配置不完整。请补齐 Base URL、API Key 和视觉模型，"
-                "保存后重启后端或重新运行 Start ScreenTrans.bat。"
+                "保存后后端通常会自动重新加载配置；如果仍不生效，再重新运行 Start ScreenTrans.bat。"
             )
             return
 

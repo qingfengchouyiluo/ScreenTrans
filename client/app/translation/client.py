@@ -464,7 +464,7 @@ def _normalize_backend_error_detail(detail: str) -> str | None:
     ):
         return (
             "API 配置不完整：请在设置里填写 Base URL、API Key 和模型名称，"
-            "保存后重启后端再重试。"
+            "保存后通常会自动重新加载配置；如果客户端提示重载失败，再重新运行 Start ScreenTrans.bat。"
             f"后端详情：{detail}"
         )
 

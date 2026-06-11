@@ -1191,6 +1191,8 @@ def test_main_window_shows_first_use_guidance_for_mock_provider(tmp_path):
 
         assert "正在使用模拟翻译" in window.setup_status_label.text()
         assert "配置 API" in window.setup_status_label.text()
+        assert "保存 API 配置" in window.setup_status_label.text()
+        assert "重启后端" not in window.setup_status_label.text()
     finally:
         window.close()
         app.processEvents()
@@ -1226,6 +1228,8 @@ def test_main_window_shows_first_use_guidance_for_incomplete_real_api(tmp_path):
         assert "Base URL" in window.setup_status_label.text()
         assert "API Key" in window.setup_status_label.text()
         assert "视觉模型" in window.setup_status_label.text()
+        assert "自动重新加载配置" in window.setup_status_label.text()
+        assert "重启后端" not in window.setup_status_label.text()
     finally:
         window.close()
         app.processEvents()

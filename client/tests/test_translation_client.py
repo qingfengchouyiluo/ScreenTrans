@@ -316,6 +316,8 @@ def test_translation_api_client_translates_missing_api_config_error():
         message = str(exc)
         assert "API 配置不完整" in message
         assert "Base URL、API Key 和模型名称" in message
+        assert "自动重新加载配置" in message
+        assert "保存后重启后端" not in message
     else:
         raise AssertionError("Expected missing API configuration error")
 
