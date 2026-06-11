@@ -29,6 +29,7 @@ from client.app.single_instance import SingleInstanceLock
 from client.app.state import ClientState
 from client.app.translation.client import TranslationApiClient
 from client.app.translation.history import append_translation_history
+from client.app.translation.history import clear_translation_history
 from client.app.translation.renderer import TranslationOverlayRenderer
 from client.app.translation.worker import QtTranslationTaskRunner
 from client.app.ui.tray import ClientMainWindow, create_tray_icon, load_screentrans_icon
@@ -256,6 +257,17 @@ def run_app() -> int:
         controller.clear_translation_cache("手动清理", log_when_empty=True)
         refresh_pinboard_status()
 
+    def handle_clear_translation_history() -> None:
+        try:
+            entries = clear_translation_history(config.translation_history_path)
+        except Exception as exc:
+            logger.exception("Unable to clear translation history")
+            window.record_system_message(f"清空翻译历史失败：{exc}")
+            return
+
+        window.set_translation_history(entries)
+        window.record_system_message("已清空本地翻译历史记录。")
+
     window.target_language_changed.connect(handle_target_language_changed)
     window.translation_mode_changed.connect(handle_translation_mode_changed)
     window.translation_speed_changed.connect(handle_translation_speed_changed)
@@ -274,6 +286,7 @@ def run_app() -> int:
     window.cancel_translation_requested.connect(controller.cancel_translation)
     window.close_all_pins_requested.connect(handle_close_all_pins)
     window.clear_translation_cache_requested.connect(handle_clear_translation_cache)
+    window.clear_translation_history_requested.connect(handle_clear_translation_history)
     bridge = HotkeyBridge()
     bridge.action_received.connect(controller.handle_hotkey_action)
 

@@ -99,6 +99,11 @@ def save_translation_history(
     )
 
 
+def clear_translation_history(path: Path) -> list[TranslationHistoryEntry]:
+    save_translation_history(path, [])
+    return []
+
+
 def build_translation_summary(result: TranslationResult) -> str:
     texts = [
         block.translated_text.strip()

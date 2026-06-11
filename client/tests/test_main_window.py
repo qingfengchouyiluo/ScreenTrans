@@ -572,6 +572,98 @@ def test_main_window_history_copy_feedback_is_visible(tmp_path):
         app.processEvents()
 
 
+def test_main_window_history_clear_button_emits_signal_and_tracks_empty_state(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.1.0",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=Path(tmp_path / "server.local.ps1"),
+        local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
+        translation_history=[
+            TranslationHistoryEntry(
+                created_at="2026-06-08T10:30:00+00:00",
+                target_language="zh-CN",
+                request_id="request_clear",
+                image_width=300,
+                image_height=180,
+                block_count=4,
+                summary="待清理译文摘要",
+            )
+        ],
+    )
+    window = ClientMainWindow(config)
+    clear_requests: list[bool] = []
+    window.clear_translation_history_requested.connect(
+        lambda: clear_requests.append(True)
+    )
+
+    try:
+        assert window.clear_translation_history_button.isEnabled()
+
+        window.clear_translation_history_button.click()
+
+        assert clear_requests == [True]
+
+        window.set_translation_history([])
+
+        assert not window.clear_translation_history_button.isEnabled()
+        assert not window.copy_latest_translation_button.isEnabled()
+        assert "暂无翻译记录" in window.translation_history_view.toPlainText()
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_main_window_history_cards_can_copy_diagnostic_details(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.1.0",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=Path(tmp_path / "server.local.ps1"),
+        local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
+        translation_history=[
+            TranslationHistoryEntry(
+                created_at="2026-06-08T10:30:00+00:00",
+                target_language="zh-CN",
+                request_id="request_details",
+                image_width=300,
+                image_height=180,
+                block_count=4,
+                summary="详情译文摘要",
+                provider="openai_compatible",
+                translation_mode="ocr_text",
+                model="local-text-model",
+                total_ms=4321,
+            )
+        ],
+    )
+    window = ClientMainWindow(config)
+
+    try:
+        assert len(window.history_copy_detail_buttons) == 1
+
+        window.history_copy_detail_buttons[0].click()
+
+        copied = window.last_clipboard_text
+        assert "request_details" in copied
+        assert "详情译文摘要" in copied
+        assert "OCR 快速模式" in copied
+        assert "local-text-model" in copied
+        assert "4.3 s" in copied
+        assert "已复制记录详情" in window.history_copy_feedback_label.text()
+    finally:
+        window.close()
+        app.processEvents()
+
+
 def test_main_window_history_page_uses_persisted_summary_records(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(

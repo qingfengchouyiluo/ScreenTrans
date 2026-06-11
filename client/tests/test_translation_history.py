@@ -11,6 +11,7 @@ from client.app.translation.client import (
 from client.app.translation.history import (
     TranslationHistoryEntry,
     append_translation_history,
+    clear_translation_history,
     default_history_path,
     load_translation_history,
 )
@@ -142,3 +143,15 @@ def test_append_translation_history_keeps_latest_ten_entries(tmp_path):
     assert len(entries) == 10
     assert entries[0].request_id == "request_11"
     assert entries[-1].request_id == "request_2"
+
+
+def test_clear_translation_history_removes_saved_entries_without_touching_images(tmp_path):
+    path = tmp_path / "translation_history.json"
+    append_translation_history(path, make_result())
+
+    entries = clear_translation_history(path)
+
+    assert entries == []
+    assert load_translation_history(path) == []
+    raw_payload = json.loads(path.read_text(encoding="utf-8"))
+    assert raw_payload == []

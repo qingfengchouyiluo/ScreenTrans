@@ -88,6 +88,7 @@ class ClientMainWindow(QMainWindow):
     cancel_translation_requested = Signal()
     close_all_pins_requested = Signal()
     clear_translation_cache_requested = Signal()
+    clear_translation_history_requested = Signal()
 
     def __init__(self, config: ClientConfig) -> None:
         super().__init__()
@@ -504,6 +505,7 @@ class ClientMainWindow(QMainWindow):
         self._clear_layout(self.history_items_layout)
         self.history_result_labels = []
         self.history_copy_buttons = []
+        self.history_copy_detail_buttons = []
         self.history_row_cards = []
         self.history_empty_card.setVisible(not self._translation_history)
         self.history_empty_label.setVisible(not self._translation_history)
@@ -512,6 +514,7 @@ class ClientMainWindow(QMainWindow):
         if not self._translation_history:
             self.translation_history_view.setPlainText("暂无翻译记录。")
             self.copy_latest_translation_button.setEnabled(False)
+            self.clear_translation_history_button.setEnabled(False)
             self.history_items_layout.addStretch()
             return
 
@@ -521,6 +524,7 @@ class ClientMainWindow(QMainWindow):
         ]
         self.translation_history_view.setPlainText("\n".join(lines))
         self.copy_latest_translation_button.setEnabled(True)
+        self.clear_translation_history_button.setEnabled(True)
 
         for entry in self._translation_history:
             self.history_items_layout.addWidget(self._build_history_row(entry))
@@ -1228,6 +1232,7 @@ class ClientMainWindow(QMainWindow):
         self.history_empty_label.setWordWrap(True)
         self.history_result_labels: list[QLabel] = []
         self.history_copy_buttons: list[QPushButton] = []
+        self.history_copy_detail_buttons: list[QPushButton] = []
         self.history_row_cards: list[QWidget] = []
         self.history_copy_feedback_label = QLabel("暂无复制操作。")
         self.history_copy_feedback_label.setObjectName("CopyFeedback")
@@ -1236,12 +1241,18 @@ class ClientMainWindow(QMainWindow):
         self.history_repin_latest_button = QPushButton("重新贴图")
         self.history_repin_latest_button.setProperty("commandButton", True)
         self.history_repin_latest_button.clicked.connect(self.pin_latest_requested.emit)
+        self.clear_translation_history_button = QPushButton("清空历史")
+        self.clear_translation_history_button.setProperty("commandButton", True)
+        self.clear_translation_history_button.clicked.connect(
+            self.clear_translation_history_requested.emit
+        )
 
         history_header_layout = QHBoxLayout()
         history_header_layout.setContentsMargins(0, 0, 0, 0)
         history_header_layout.setSpacing(10)
         history_header_layout.addWidget(self.copy_latest_translation_button)
         history_header_layout.addWidget(self.history_repin_latest_button)
+        history_header_layout.addWidget(self.clear_translation_history_button)
         history_header_layout.addStretch()
 
         history_group_layout = QVBoxLayout()
@@ -1329,11 +1340,18 @@ class ClientMainWindow(QMainWindow):
             lambda _checked=False, item=entry: self._copy_history_text(item)
         )
         self.history_copy_buttons.append(copy_button)
+        detail_button = QPushButton("复制详情")
+        detail_button.setProperty("commandButton", True)
+        detail_button.clicked.connect(
+            lambda _checked=False, item=entry: self._copy_history_detail(item)
+        )
+        self.history_copy_detail_buttons.append(detail_button)
 
         buttons = QHBoxLayout()
         buttons.setContentsMargins(0, 0, 0, 0)
         buttons.setSpacing(10)
         buttons.addWidget(copy_button)
+        buttons.addWidget(detail_button)
         buttons.addStretch()
 
         layout = QVBoxLayout()
@@ -1520,6 +1538,12 @@ class ClientMainWindow(QMainWindow):
         self._set_clipboard_text(entry.summary)
         self.history_copy_feedback_label.setText(f"已复制译文：{entry.request_id}")
         self.record_system_message(f"已复制译文：{entry.request_id}")
+
+    def _copy_history_detail(self, entry: TranslationHistoryEntry) -> None:
+        detail = self._format_history_card_entry(entry)
+        self._set_clipboard_text(detail)
+        self.history_copy_feedback_label.setText(f"已复制记录详情：{entry.request_id}")
+        self.record_system_message(f"已复制记录详情：{entry.request_id}")
 
     def _set_clipboard_text(self, text: str) -> None:
         self.last_clipboard_text = text
