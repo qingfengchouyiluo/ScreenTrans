@@ -87,11 +87,13 @@ class ClientMainWindow(QMainWindow):
     translate_latest_requested = Signal()
     cancel_translation_requested = Signal()
     close_all_pins_requested = Signal()
+    clear_translation_cache_requested = Signal()
 
     def __init__(self, config: ClientConfig) -> None:
         super().__init__()
         self.config = config
         self._translation_active = False
+        self.last_clipboard_text = ""
         self.setWindowTitle("ScreenTrans")
         self.setMinimumSize(1080, 700)
 
@@ -359,6 +361,7 @@ class ClientMainWindow(QMainWindow):
             translated_screenshot=None,
             request_id=None,
             pin_count=0,
+            cache_count=0,
         )
         self._apply_typeless_style()
 
@@ -531,6 +534,7 @@ class ClientMainWindow(QMainWindow):
         translated_screenshot: object | None,
         request_id: str | None,
         pin_count: int,
+        cache_count: int = 0,
     ) -> None:
         if screenshot is None:
             self.pinboard_screenshot_value_label.setText("暂无截图")
@@ -545,12 +549,14 @@ class ClientMainWindow(QMainWindow):
         translated_text = "已有译图" if translated_screenshot is not None else "暂无译图"
         request_text = request_id or "无"
         pin_count_text = str(pin_count)
+        cache_count_text = str(cache_count)
         self.pinboard_translated_value_label.setText(translated_text)
         self.pinboard_translated_metric_label.setText(translated_text)
         self.pinboard_request_id_value_label.setText(request_text)
         self.pinboard_request_metric_label.setText(request_text)
         self.pinboard_pin_count_value_label.setText(pin_count_text)
         self.pinboard_pin_count_metric_label.setText(pin_count_text)
+        self.pinboard_cache_value_label.setText(cache_count_text)
         self.pinboard_repin_button.setEnabled(has_screenshot)
         self.pinboard_translate_button.setEnabled(
             has_screenshot and not self._translation_active
@@ -1354,6 +1360,7 @@ class ClientMainWindow(QMainWindow):
         self.pinboard_translated_value_label = QLabel("暂无译图")
         self.pinboard_request_id_value_label = QLabel("无")
         self.pinboard_pin_count_value_label = QLabel("0")
+        self.pinboard_cache_value_label = QLabel("0")
         self.pinboard_screenshot_metric_label = QLabel("暂无截图")
         self.pinboard_translated_metric_label = QLabel("暂无译图")
         self.pinboard_request_metric_label = QLabel("无")
@@ -1367,6 +1374,7 @@ class ClientMainWindow(QMainWindow):
         status_layout.addRow("翻译图", self.pinboard_translated_value_label)
         status_layout.addRow("最近请求", self.pinboard_request_id_value_label)
         status_layout.addRow("贴图窗口", self.pinboard_pin_count_value_label)
+        status_layout.addRow("翻译缓存", self.pinboard_cache_value_label)
 
         self.pinboard_status_group = QGroupBox("当前状态")
         self.pinboard_status_group.setObjectName("SectionGroup")
@@ -1387,6 +1395,11 @@ class ClientMainWindow(QMainWindow):
         self.pinboard_close_all_button = QPushButton("关闭所有贴图")
         self.pinboard_close_all_button.setProperty("commandButton", True)
         self.pinboard_close_all_button.clicked.connect(self.close_all_pins_requested.emit)
+        self.pinboard_clear_cache_button = QPushButton("清理缓存")
+        self.pinboard_clear_cache_button.setProperty("commandButton", True)
+        self.pinboard_clear_cache_button.clicked.connect(
+            self.clear_translation_cache_requested.emit
+        )
 
         self.pinboard_actions_layout = QHBoxLayout()
         self.pinboard_actions_layout.setContentsMargins(16, 14, 16, 14)
@@ -1394,6 +1407,7 @@ class ClientMainWindow(QMainWindow):
         self.pinboard_actions_layout.addWidget(self.pinboard_repin_button)
         self.pinboard_actions_layout.addWidget(self.pinboard_translate_button)
         self.pinboard_actions_layout.addWidget(self.pinboard_cancel_translation_button)
+        self.pinboard_actions_layout.addWidget(self.pinboard_clear_cache_button)
         self.pinboard_actions_layout.addWidget(self.pinboard_close_all_button)
         self.pinboard_actions_layout.addStretch()
         self.pinboard_actions_card = QWidget()
@@ -1508,6 +1522,7 @@ class ClientMainWindow(QMainWindow):
         self.record_system_message(f"已复制译文：{entry.request_id}")
 
     def _set_clipboard_text(self, text: str) -> None:
+        self.last_clipboard_text = text
         clipboard = QApplication.clipboard()
         for _attempt in range(3):
             clipboard.clear()

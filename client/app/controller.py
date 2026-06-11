@@ -125,6 +125,10 @@ class ClientController:
         return self._translation_speed
 
     @property
+    def translation_cache_entry_count(self) -> int:
+        return len(self._translation_cache)
+
+    @property
     def active_translation_mode(self) -> str:
         return self._active_translation_mode or self._translation_mode
 
@@ -142,14 +146,23 @@ class ClientController:
         self.clear_translation_cache("速度策略已变化")
         self._log(f"速度策略已切换为 {self._format_translation_speed_label()}。")
 
-    def clear_translation_cache(self, reason: str = "") -> None:
+    def clear_translation_cache(
+        self,
+        reason: str = "",
+        *,
+        log_when_empty: bool = False,
+    ) -> int:
         if not self._translation_cache:
-            return
+            if log_when_empty:
+                self._log("会话翻译缓存已经为空。")
+            return 0
 
         cleared_count = len(self._translation_cache)
         self._translation_cache.clear()
         reason_suffix = f"：{reason}" if reason else ""
         self._log(f"已清理会话翻译缓存 {cleared_count} 条{reason_suffix}。")
+        self._notify_state_changed()
+        return cleared_count
 
     def handle_hotkey_action(self, action: HotkeyAction) -> None:
         message = describe_hotkey_action(action)

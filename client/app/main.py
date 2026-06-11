@@ -117,6 +117,7 @@ def run_app() -> int:
             translated_screenshot=state.latest_translated_screenshot,
             request_id=state.latest_translation_request_id,
             pin_count=len(pin_manager.windows),
+            cache_count=controller.translation_cache_entry_count,
         )
 
     def handle_translation_activity(active: bool) -> None:
@@ -251,6 +252,10 @@ def run_app() -> int:
         refresh_pinboard_status()
         window.record_system_message("已关闭所有贴图窗口。")
 
+    def handle_clear_translation_cache() -> None:
+        controller.clear_translation_cache("手动清理", log_when_empty=True)
+        refresh_pinboard_status()
+
     window.target_language_changed.connect(handle_target_language_changed)
     window.translation_mode_changed.connect(handle_translation_mode_changed)
     window.translation_speed_changed.connect(handle_translation_speed_changed)
@@ -268,6 +273,7 @@ def run_app() -> int:
     )
     window.cancel_translation_requested.connect(controller.cancel_translation)
     window.close_all_pins_requested.connect(handle_close_all_pins)
+    window.clear_translation_cache_requested.connect(handle_clear_translation_cache)
     bridge = HotkeyBridge()
     bridge.action_received.connect(controller.handle_hotkey_action)
 

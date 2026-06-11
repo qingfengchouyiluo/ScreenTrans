@@ -617,7 +617,7 @@ def test_main_window_history_page_uses_persisted_summary_records(tmp_path):
         window.history_copy_buttons[0].click()
         app.processEvents()
 
-        assert QApplication.clipboard().text() == "最新译文摘要"
+        assert window.last_clipboard_text == "最新译文摘要"
         assert "已复制译文" in window.event_log.toPlainText()
     finally:
         window.close()
@@ -652,6 +652,7 @@ def test_main_window_pinboard_page_displays_state_and_emits_actions(tmp_path):
     actions: list[str] = []
     window.pin_latest_requested.connect(lambda: actions.append("pin"))
     window.translate_latest_requested.connect(lambda: actions.append("translate"))
+    window.clear_translation_cache_requested.connect(lambda: actions.append("clear_cache"))
     window.close_all_pins_requested.connect(lambda: actions.append("close_all"))
 
     try:
@@ -660,6 +661,7 @@ def test_main_window_pinboard_page_displays_state_and_emits_actions(tmp_path):
             translated_screenshot=translated,
             request_id="req_123",
             pin_count=3,
+            cache_count=2,
         )
         window.nav_buttons["截图贴图"].click()
 
@@ -668,12 +670,14 @@ def test_main_window_pinboard_page_displays_state_and_emits_actions(tmp_path):
         assert window.pinboard_translated_value_label.text() == "已有译图"
         assert window.pinboard_request_id_value_label.text() == "req_123"
         assert window.pinboard_pin_count_value_label.text() == "3"
+        assert window.pinboard_cache_value_label.text() == "2"
 
         window.pinboard_repin_button.click()
         window.pinboard_translate_button.click()
+        window.pinboard_clear_cache_button.click()
         window.pinboard_close_all_button.click()
 
-        assert actions == ["pin", "translate", "close_all"]
+        assert actions == ["pin", "translate", "clear_cache", "close_all"]
     finally:
         window.close()
         app.processEvents()
@@ -716,12 +720,14 @@ def test_main_window_pinboard_metrics_make_state_scannable(tmp_path):
             translated_screenshot=translated,
             request_id="req_metric",
             pin_count=2,
+            cache_count=4,
         )
 
         assert window.pinboard_screenshot_metric_label.text() == "640 x 360 px"
         assert window.pinboard_translated_metric_label.text() == "已有译图"
         assert window.pinboard_request_metric_label.text() == "req_metric"
         assert window.pinboard_pin_count_metric_label.text() == "2"
+        assert window.pinboard_cache_value_label.text() == "4"
     finally:
         window.close()
         app.processEvents()
@@ -786,6 +792,7 @@ def test_main_window_secondary_pages_share_polished_typeless_surfaces(tmp_path):
         assert window.pinboard_repin_button.property("commandButton") is True
         assert window.pinboard_translate_button.property("commandButton") is True
         assert window.pinboard_close_all_button.property("commandButton") is True
+        assert window.pinboard_clear_cache_button.property("commandButton") is True
         assert len(window.pinboard_metric_blocks) == 4
         assert all(block.objectName() == "MetricBlock" for block in window.pinboard_metric_blocks)
 

@@ -874,11 +874,40 @@ def test_translate_hotkey_reuses_session_cache_for_same_screenshot():
     pin_manager.windows = [FakePinnedWindow(screenshot)]
     controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
 
+    assert controller.translation_cache_entry_count == 1
     assert len(translation_client.calls) == 1
     assert translation_client.translation_modes == ["vision"]
     assert len(translation_renderer.calls) == 2
     assert any("已命中会话翻译缓存" in message for message in messages)
     assert any("本次不会重复请求模型" in message for message in messages)
+
+
+def test_clear_translation_cache_returns_count_and_logs_empty_state():
+    screenshot = CapturedScreenshot(
+        region=ScreenRegion(x=1, y=2, width=120, height=80),
+        width=120,
+        height=80,
+        png_bytes=b"png",
+    )
+    state = ClientState(latest_screenshot=screenshot)
+    messages: list[str] = []
+    notifications: list[str] = []
+    controller = create_controller(
+        state=state,
+        messages=messages,
+        state_changed_sink=lambda: notifications.append("changed"),
+    )
+
+    controller.handle_hotkey_action(HotkeyAction.TRANSLATE)
+
+    assert controller.translation_cache_entry_count == 1
+    assert controller.clear_translation_cache("测试清理") == 1
+    assert controller.translation_cache_entry_count == 0
+    assert notifications[-1] == "changed"
+    assert "已清理会话翻译缓存 1 条：测试清理。" in messages
+
+    assert controller.clear_translation_cache(log_when_empty=True) == 0
+    assert messages[-1] == "会话翻译缓存已经为空。"
 
 
 def test_translate_hotkey_cache_is_separated_by_target_language():
