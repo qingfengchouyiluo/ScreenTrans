@@ -139,6 +139,40 @@ def test_main_window_emits_api_config_save_and_backend_test_signals(tmp_path):
         app.processEvents()
 
 
+def test_main_window_blocks_real_api_save_when_base_url_is_only_placeholder(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.2.0-rc1",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=Path(tmp_path / "server.local.ps1"),
+        local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
+    )
+    window = ClientMainWindow(config)
+    saved_configs: list[LocalServerConfig] = []
+    window.api_config_save_requested.connect(saved_configs.append)
+
+    try:
+        provider_index = window.api_provider_combo.findData("cpamc")
+        window.api_provider_combo.setCurrentIndex(provider_index)
+        window.api_base_url_edit.clear()
+        window.api_key_edit.setText("test-key")
+        window.api_model_edit.setText("test-vision-model")
+
+        window.save_api_config_button.click()
+
+        assert saved_configs == []
+        assert "Base URL" in window.status_label.text()
+        assert "灰色内容只是示例" in window.event_log.toPlainText()
+        assert window.api_base_url_edit.placeholderText() == "例如：http://127.0.0.1:8317/v1"
+    finally:
+        window.close()
+        app.processEvents()
+
+
 def test_main_window_provider_check_button_tracks_active_state(tmp_path):
     app = QApplication.instance() or QApplication([])
     config = ClientConfig(

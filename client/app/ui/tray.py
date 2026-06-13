@@ -203,7 +203,7 @@ class ClientMainWindow(QMainWindow):
             self.api_provider_combo.setCurrentIndex(provider_index)
 
         self.api_base_url_edit = QLineEdit(config.local_server_config.base_url)
-        self.api_base_url_edit.setPlaceholderText("http://127.0.0.1:8317/v1")
+        self.api_base_url_edit.setPlaceholderText("例如：http://127.0.0.1:8317/v1")
         self.api_key_edit = QLineEdit(config.local_server_config.api_key)
         self.api_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
         self.api_key_edit.setPlaceholderText("API Key")
@@ -697,7 +697,36 @@ class ClientMainWindow(QMainWindow):
         self.api_key_edit.setEchoMode(mode)
 
     def _save_api_config_clicked(self) -> None:
-        self.api_config_save_requested.emit(self.current_api_config())
+        config = self.current_api_config()
+        if not self._validate_api_config_before_save(config):
+            return
+
+        self.api_config_save_requested.emit(config)
+
+    def _validate_api_config_before_save(self, config: LocalServerConfig) -> bool:
+        if config.provider == "mock":
+            return True
+
+        missing_fields: list[tuple[str, QLineEdit]] = []
+        if not config.base_url:
+            missing_fields.append(("Base URL", self.api_base_url_edit))
+        if not config.api_key:
+            missing_fields.append(("API Key", self.api_key_edit))
+        if not config.model:
+            missing_fields.append(("视觉模型", self.api_model_edit))
+
+        if not missing_fields:
+            return True
+
+        missing_names = "、".join(name for name, _field in missing_fields)
+        message = (
+            f"API 配置没有保存：请先真正填写 {missing_names}。"
+            "输入框里的灰色内容只是示例，不会被当作配置保存。"
+        )
+        self.set_status_message(message)
+        self.record_system_message(message)
+        missing_fields[0][1].setFocus()
+        return False
 
     def _copy_config_path_clicked(self) -> None:
         self._set_clipboard_text(str(self.config.local_server_config_path))
