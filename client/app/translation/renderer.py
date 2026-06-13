@@ -188,7 +188,7 @@ def _build_render_plan(
             block.text,
             block.width,
             max_height,
-            body_font_size,
+            _choose_block_font_size(block, body_font_size),
         )
         item_height = max(
             block.height,
@@ -202,7 +202,7 @@ def _build_render_plan(
                 height=item_height,
                 original_height=block.height,
                 background=block.background,
-                text_color=_contrast_text_color(block.background),
+                text_color=_text_color_for_block(block.background, block.source_text),
                 layout=layout,
             )
         )
@@ -334,6 +334,31 @@ def _choose_body_font_size(blocks: list[_PreparedBlock]) -> int:
         median_height = float(line_heights[middle])
 
     return max(12, min(20, round(median_height * 0.78)))
+
+
+def _choose_block_font_size(block: _PreparedBlock, body_font_size: int) -> int:
+    if _looks_like_short_heading(block):
+        source_line_height = _estimated_source_line_height(block)
+        heading_size = min(30, round(source_line_height * 0.68))
+        return max(body_font_size + 4, heading_size)
+
+    return body_font_size
+
+
+def _looks_like_short_heading(block: _PreparedBlock) -> bool:
+    source_line_height = _estimated_source_line_height(block)
+    source_text = " ".join(block.source_text.split())
+    translated_text = " ".join(block.text.split())
+    return (
+        source_line_height >= 30
+        and source_line_height <= 56
+        and block.width >= 120
+        and source_text.casefold() not in {"source", "text", "title"}
+        and 1 <= len(source_text) <= 90
+        and 1 <= len(translated_text) <= 60
+        and "\n" not in block.source_text.strip()
+        and "\n" not in block.text.strip()
+    )
 
 
 def _estimated_source_line_height(block: _PreparedBlock) -> float:
@@ -695,9 +720,42 @@ def _blend_color(
     )
 
 
+def _text_color_for_block(
+    background: tuple[int, int, int],
+    source_text: str,
+) -> tuple[int, int, int]:
+    if _looks_like_terminal_text(source_text) and _relative_luminance(background) < 90:
+        return (176, 244, 190)
+
+    return _contrast_text_color(background)
+
+
+def _looks_like_terminal_text(text: str) -> bool:
+    normalized = text.strip().lower()
+    terminal_markers = (
+        "ps ",
+        "> ",
+        "$ ",
+        "c:\\",
+        "powershell",
+        "cmd.exe",
+        "python ",
+        "pytest",
+        "npm ",
+        "pnpm ",
+        "node ",
+        "traceback",
+    )
+    return any(marker in normalized for marker in terminal_markers)
+
+
 def _contrast_text_color(background: tuple[int, int, int]) -> tuple[int, int, int]:
-    red, green, blue = background
-    luminance = 0.299 * red + 0.587 * green + 0.114 * blue
+    luminance = _relative_luminance(background)
     if luminance < 140:
         return (245, 247, 250)
     return (20, 24, 32)
+
+
+def _relative_luminance(background: tuple[int, int, int]) -> float:
+    red, green, blue = background
+    return 0.299 * red + 0.587 * green + 0.114 * blue

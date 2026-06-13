@@ -504,3 +504,95 @@ def test_renderer_background_sampling_ignores_sparse_text_pixels():
     output = Image.open(BytesIO(rendered.png_bytes)).convert("RGB")
     center_pixel = output.getpixel((50, 20))
     assert center_pixel == (248, 248, 248)
+
+
+def test_render_plan_uses_larger_font_for_short_web_heading():
+    screenshot = make_screenshot(640, 220, color=(248, 248, 248))
+    image = Image.open(BytesIO(screenshot.png_bytes)).convert("RGB")
+    result = TranslationResult(
+        request_id="mock_123",
+        source_language="auto",
+        target_language="zh-CN",
+        image_width=640,
+        image_height=220,
+        blocks=[
+            TranslationBlock(
+                id="heading",
+                bbox=[32, 24, 460, 44],
+                source_text="Translation Quality",
+                translated_text="翻译质量",
+                confidence=0.99,
+            ),
+            TranslationBlock(
+                id="body",
+                bbox=[32, 88, 520, 22],
+                source_text="This section explains how the renderer balances readability.",
+                translated_text="本节说明渲染器如何平衡可读性。",
+                confidence=0.99,
+            ),
+        ],
+    )
+
+    plan = renderer_module._build_render_plan(image, result)
+
+    assert len(plan) == 2
+    assert plan[0].layout.font_size >= 24
+    assert plan[0].layout.font_size >= plan[1].layout.font_size + 4
+
+
+def test_render_plan_uses_terminal_tinted_text_on_dark_console():
+    screenshot = make_screenshot(520, 140, color=(12, 12, 12))
+    image = Image.open(BytesIO(screenshot.png_bytes)).convert("RGB")
+    result = TranslationResult(
+        request_id="mock_123",
+        source_language="auto",
+        target_language="zh-CN",
+        image_width=520,
+        image_height=140,
+        blocks=[
+            TranslationBlock(
+                id="terminal",
+                bbox=[24, 24, 420, 22],
+                source_text="PS C:\\Users\\demo> python -m pytest",
+                translated_text="运行测试命令",
+                confidence=0.99,
+            )
+        ],
+    )
+
+    plan = renderer_module._build_render_plan(image, result)
+    red, green, blue = plan[0].text_color
+
+    assert green >= 225
+    assert green > red
+    assert green > blue
+
+
+def test_render_plan_expands_long_web_paragraph_without_ellipsis():
+    screenshot = make_screenshot(640, 360, color=(248, 248, 248))
+    image = Image.open(BytesIO(screenshot.png_bytes)).convert("RGB")
+    result = TranslationResult(
+        request_id="mock_123",
+        source_language="auto",
+        target_language="zh-CN",
+        image_width=640,
+        image_height=360,
+        blocks=[
+            TranslationBlock(
+                id="paragraph",
+                bbox=[32, 40, 480, 22],
+                source_text="A compact paragraph with several clauses.",
+                translated_text=(
+                    "这是一个较长的网页正文段落，用来验证翻译覆盖层在下方仍有安全空间时，"
+                    "应该优先向下扩展排版区域，而不是过早缩小字号或用省略号截断内容。"
+                ),
+                confidence=0.99,
+            )
+        ],
+    )
+
+    plan = renderer_module._build_render_plan(image, result)
+
+    assert plan[0].height > 80
+    assert not any(line.endswith("...") for line in plan[0].layout.lines)
+    assert plan[0].layout.font_size >= 14
