@@ -537,6 +537,7 @@ function Write-ReleaseManifest {
 
 function New-PortablePackage {
     Assert-ChildPath -Parent $WindowsDist -Child $PortableDir
+    $ExistingLocalConfig = Read-ExistingPortableLocalConfig
     if (Test-Path $PortableDir) {
         Remove-Item -LiteralPath $PortableDir -Recurse -Force
     }
@@ -552,6 +553,29 @@ function New-PortablePackage {
     New-Item -ItemType Directory -Force -Path $PortableDir | Out-Null
     Copy-Item -Path (Join-Path $PackageDir "*") -Destination $PortableDir -Recurse -Force
     Compress-Archive -Path $PortableDir -DestinationPath $PortableZip -Force
+    Restore-ExistingPortableLocalConfig -Content $ExistingLocalConfig
+}
+
+function Read-ExistingPortableLocalConfig {
+    $Path = Join-Path $PortableDir "scripts\server.local.ps1"
+    if (-not (Test-Path $Path)) {
+        return $null
+    }
+
+    return Get-Content -Raw -Encoding UTF8 -LiteralPath $Path
+}
+
+function Restore-ExistingPortableLocalConfig {
+    param([AllowNull()][string]$Content)
+
+    if ([string]::IsNullOrEmpty($Content)) {
+        return
+    }
+
+    $Path = Join-Path $PortableDir "scripts\server.local.ps1"
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Path) | Out-Null
+    Set-Content -Path $Path -Value $Content -Encoding UTF8
+    Write-Host "Restored existing local API config for this machine. It was not added to the portable zip."
 }
 
 function Write-PortableZipHash {

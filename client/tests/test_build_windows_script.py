@@ -78,6 +78,20 @@ def test_build_windows_script_creates_portable_release_artifacts():
     assert "Get-FileHash" in content
 
 
+def test_build_windows_script_preserves_local_api_config_without_zipping_it():
+    content = SCRIPT.read_text(encoding="utf-8")
+
+    assert "Read-ExistingPortableLocalConfig" in content
+    assert "Restore-ExistingPortableLocalConfig" in content
+    assert "Restore-ExistingPortableLocalConfig -Content $ExistingLocalConfig" in content
+    assert "Compress-Archive -Path $PortableDir -DestinationPath $PortableZip -Force" in content
+    assert content.index(
+        "Compress-Archive -Path $PortableDir -DestinationPath $PortableZip -Force"
+    ) < content.index(
+        "Restore-ExistingPortableLocalConfig -Content $ExistingLocalConfig"
+    )
+
+
 def test_build_windows_script_writes_release_version_manifest():
     content = SCRIPT.read_text(encoding="utf-8")
 
@@ -206,6 +220,8 @@ def test_verify_release_script_checks_zip_hash_and_entries():
     assert "Get-FileHash" in content
     assert "System.IO.Compression.ZipFile" in content
     assert "Assert-ZipContains" in content
+    assert "Assert-ZipDoesNotContain" in content
+    assert "server.local.ps1" in content
     assert "Run Diagnostics.bat" in content
 
 

@@ -235,6 +235,9 @@ class ClientMainWindow(QMainWindow):
         self.save_api_config_button = QPushButton("保存 API 配置")
         self.save_api_config_button.setMinimumHeight(32)
         self.save_api_config_button.clicked.connect(self._save_api_config_clicked)
+        self.api_config_feedback_label = QLabel("API 配置尚未保存。")
+        self.api_config_feedback_label.setObjectName("CopyFeedback")
+        self.api_config_feedback_label.setWordWrap(True)
         self.test_backend_button = QPushButton("测试后端")
         self.test_backend_button.setMinimumHeight(32)
         self.test_backend_button.clicked.connect(self.backend_test_requested.emit)
@@ -277,6 +280,7 @@ class ClientMainWindow(QMainWindow):
         self.api_layout.addRow("文本超时秒数", self.api_text_timeout_edit)
         self.api_layout.addRow("", self.api_text_retry_checkbox)
         self.api_layout.addRow("", api_buttons_layout)
+        self.api_layout.addRow("", self.api_config_feedback_label)
         self.api_group = QGroupBox("API 配置")
         self.api_group.setObjectName("SectionGroup")
         self.api_group.setMinimumHeight(250)
@@ -701,6 +705,7 @@ class ClientMainWindow(QMainWindow):
         if not self._validate_api_config_before_save(config):
             return
 
+        self.set_api_config_save_result("正在保存 API 配置，并准备通知后端重新加载。")
         self.api_config_save_requested.emit(config)
 
     def _validate_api_config_before_save(self, config: LocalServerConfig) -> bool:
@@ -724,9 +729,14 @@ class ClientMainWindow(QMainWindow):
             "输入框里的灰色内容只是示例，不会被当作配置保存。"
         )
         self.set_status_message(message)
+        self.api_config_feedback_label.setText(message)
         self.record_system_message(message)
         missing_fields[0][1].setFocus()
         return False
+
+    def set_api_config_save_result(self, message: str) -> None:
+        self.api_config_feedback_label.setText(message)
+        self.set_status_message(message)
 
     def _copy_config_path_clicked(self) -> None:
         self._set_clipboard_text(str(self.config.local_server_config_path))
@@ -1704,7 +1714,7 @@ class ClientMainWindow(QMainWindow):
         return self._redact_support_diagnostics(raw_text)
 
     def _redact_support_diagnostics(self, text: str) -> str:
-        api_key = self.config.local_server_config.api_key.strip()
+        api_key = self.current_api_config().api_key.strip()
         if not api_key:
             return text
 

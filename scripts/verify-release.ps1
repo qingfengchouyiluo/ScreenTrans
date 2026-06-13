@@ -63,6 +63,14 @@ function Assert-ZipContains {
     }
 }
 
+function Assert-ZipDoesNotContain {
+    param([string[]]$Entries, [string]$LeafName)
+    $Match = $Entries | Where-Object { $_.Replace('\', '/').EndsWith('/' + $LeafName) -or $_ -eq $LeafName }
+    if ($null -ne $Match) {
+        throw ('Portable zip contains forbidden entry: ' + $LeafName)
+    }
+}
+
 if ($DryRun) {
     Write-Host 'DryRun: would verify portable release package'
     Write-Host ('DryRun: package root ' + $PackageRoot)
@@ -94,7 +102,10 @@ Assert-Exists -Path $TrialGuide -Label 'trial guide'
 Assert-Exists -Path $ReleaseManifest -Label 'release manifest'
 Assert-Exists -Path $ZipPath -Label 'portable zip'
 Assert-Exists -Path $ZipHashPath -Label 'portable zip SHA256'
-Assert-NotExists -Path $LocalConfig -Label 'local API config file'
+if (Test-Path $LocalConfig) {
+    Write-Host ('[WARN] local API config exists in this machine package folder: ' + $LocalConfig)
+    Write-Host '[INFO] The portable zip is still checked below and must not contain server.local.ps1.'
+}
 
 $ZipItem = Get-Item -LiteralPath $ZipPath
 if ($ZipItem.Length -le 0) {
@@ -119,6 +130,7 @@ Assert-ZipContains -Entries $ZipEntries -LeafName 'Start ScreenTrans.bat'
 Assert-ZipContains -Entries $ZipEntries -LeafName 'Run Diagnostics.bat'
 Assert-ZipContains -Entries $ZipEntries -LeafName 'diagnose.ps1'
 Assert-ZipContains -Entries $ZipEntries -LeafName 'RELEASE-MANIFEST.json'
+Assert-ZipDoesNotContain -Entries $ZipEntries -LeafName 'server.local.ps1'
 
 $LauncherText = Get-Content -Raw -Encoding UTF8 -Path $PowerShellLauncher
 Assert-TextContains -Text $LauncherText -Expected 'Restart-ExistingScreenTransBackend' -Label 'start-packaged.ps1'

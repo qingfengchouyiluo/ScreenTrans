@@ -278,15 +278,20 @@ def run_app() -> int:
             save_local_server_config(config.local_server_config_path, local_config)
         except Exception as exc:
             logger.exception("Unable to save API configuration")
+            window.set_api_config_save_result(f"保存 API 配置失败：{exc}")
             window.record_system_message(f"保存 API 配置失败：{exc}")
             return
 
         controller.clear_translation_cache("API 配置已保存")
+        window.set_api_config_save_result("API 配置已保存，正在让后端重新加载配置。")
         window.record_system_message("API 配置已保存，正在让后端重新加载配置。")
         try:
             health = translation_client.reload_backend_config()
         except Exception as exc:
             logger.exception("Unable to reload backend API configuration")
+            window.set_api_config_save_result(
+                "API 配置已保存到本地，但后端自动重载失败。请重新运行 Start ScreenTrans.bat。"
+            )
             window.record_system_message(
                 "后端自动重载配置失败。请手动重启后端或重新运行 Start ScreenTrans.bat。"
                 f"详情：{exc}"
@@ -294,6 +299,7 @@ def run_app() -> int:
             return
 
         window.set_backend_health(health)
+        window.set_api_config_save_result("API 配置已保存，并已通知后端重新加载。")
         window.record_system_message(
             "后端已重新加载 API 配置："
             f"provider={health.provider}；模型={health.openai_compatible_model or '无'}；"
