@@ -25,6 +25,8 @@ MessageSink = Callable[[str], None]
 BACKEND_HOST = "127.0.0.1"
 BACKEND_PORT = 8000
 BACKEND_URL = f"http://{BACKEND_HOST}:{BACKEND_PORT}"
+CLIENT_BUNDLE_EXE = Path("app") / "ScreenTrans.exe"
+BACKEND_BUNDLE_EXE = Path("backend") / "ScreenTransBackend.exe"
 
 
 def package_root_from_runtime() -> Path:
@@ -71,8 +73,16 @@ def launch_packaged_app(
 
 
 def run_packaged_startup(root: Path) -> None:
-    client_exe = root / "ScreenTrans.exe"
-    backend_exe = root / "ScreenTransBackend.exe"
+    client_exe = _resolve_packaged_executable(
+        root,
+        CLIENT_BUNDLE_EXE,
+        "ScreenTrans.exe",
+    )
+    backend_exe = _resolve_packaged_executable(
+        root,
+        BACKEND_BUNDLE_EXE,
+        "ScreenTransBackend.exe",
+    )
     _require_file(client_exe, "客户端程序")
     _require_file(backend_exe, "后端程序")
 
@@ -89,6 +99,18 @@ def run_packaged_startup(root: Path) -> None:
         return
 
     _start_backend(backend_exe, root, backend_environment)
+
+
+def _resolve_packaged_executable(
+    root: Path,
+    bundled_relative_path: Path,
+    legacy_executable_name: str,
+) -> Path:
+    bundled_path = root / bundled_relative_path
+    if bundled_path.exists():
+        return bundled_path
+
+    return root / legacy_executable_name
 
 
 def _require_file(path: Path, label: str) -> None:
@@ -127,7 +149,7 @@ def _load_local_server_config_and_environment(
 def _start_client(client_exe: Path, root: Path) -> None:
     subprocess.Popen(
         [str(client_exe)],
-        cwd=str(root),
+        cwd=str(client_exe.parent),
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -145,7 +167,7 @@ def _start_backend(backend_exe: Path, root: Path, environment: dict[str, str]) -
             "--port",
             str(BACKEND_PORT),
         ],
-        cwd=str(root),
+        cwd=str(backend_exe.parent),
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,

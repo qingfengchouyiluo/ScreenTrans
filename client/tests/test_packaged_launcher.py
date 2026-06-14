@@ -41,8 +41,10 @@ def test_packaged_startup_starts_client_and_backend_when_port_is_closed(
     monkeypatch,
     tmp_path,
 ):
-    client = tmp_path / "ScreenTrans.exe"
-    backend = tmp_path / "ScreenTransBackend.exe"
+    client = tmp_path / "app" / "ScreenTrans.exe"
+    backend = tmp_path / "backend" / "ScreenTransBackend.exe"
+    client.parent.mkdir()
+    backend.parent.mkdir()
     client.write_text("", encoding="utf-8")
     backend.write_text("", encoding="utf-8")
     events: list[tuple[str, object]] = []
@@ -71,8 +73,10 @@ def test_packaged_startup_restarts_mismatched_screentrans_backend(
     monkeypatch,
     tmp_path,
 ):
-    client = tmp_path / "ScreenTrans.exe"
-    backend = tmp_path / "ScreenTransBackend.exe"
+    client = tmp_path / "app" / "ScreenTrans.exe"
+    backend = tmp_path / "backend" / "ScreenTransBackend.exe"
+    client.parent.mkdir()
+    backend.parent.mkdir()
     client.write_text("", encoding="utf-8")
     backend.write_text("", encoding="utf-8")
     events: list[str] = []
@@ -146,8 +150,8 @@ def test_local_config_is_applied_to_backend_environment(monkeypatch, tmp_path):
 
 
 def test_client_and_backend_start_detached(monkeypatch, tmp_path):
-    client = tmp_path / "ScreenTrans.exe"
-    backend = tmp_path / "ScreenTransBackend.exe"
+    client = tmp_path / "app" / "ScreenTrans.exe"
+    backend = tmp_path / "backend" / "ScreenTransBackend.exe"
     launches: list[tuple[list[str], dict[str, object]]] = []
 
     def fake_popen(args: list[str], **kwargs: object) -> object:
@@ -162,6 +166,7 @@ def test_client_and_backend_start_detached(monkeypatch, tmp_path):
     packaged_launcher._start_backend(backend, tmp_path, {"TRANSLATION_PROVIDER": "mock"})
 
     assert launches[0][0] == [str(client)]
+    assert launches[0][1]["cwd"] == str(client.parent)
     assert launches[0][1]["creationflags"] == 8
     assert launches[0][1]["stdin"] is packaged_launcher.subprocess.DEVNULL
     assert launches[0][1]["stdout"] is packaged_launcher.subprocess.DEVNULL
@@ -174,6 +179,7 @@ def test_client_and_backend_start_detached(monkeypatch, tmp_path):
         "--port",
         str(packaged_launcher.BACKEND_PORT),
     ]
+    assert launches[1][1]["cwd"] == str(backend.parent)
     assert launches[1][1]["creationflags"] == 16
     assert launches[1][1]["stdin"] is packaged_launcher.subprocess.DEVNULL
     assert launches[1][1]["stdout"] is packaged_launcher.subprocess.DEVNULL
@@ -204,6 +210,35 @@ def test_backend_health_matches_openai_compatible_config():
         },
         config,
     )
+
+
+def test_packaged_executable_resolution_prefers_runtime_bundles(tmp_path):
+    legacy = tmp_path / "ScreenTrans.exe"
+    bundled = tmp_path / "app" / "ScreenTrans.exe"
+    legacy.write_text("", encoding="utf-8")
+    bundled.parent.mkdir()
+    bundled.write_text("", encoding="utf-8")
+
+    resolved = packaged_launcher._resolve_packaged_executable(
+        tmp_path,
+        packaged_launcher.CLIENT_BUNDLE_EXE,
+        "ScreenTrans.exe",
+    )
+
+    assert resolved == bundled
+
+
+def test_packaged_executable_resolution_keeps_legacy_fallback(tmp_path):
+    legacy = tmp_path / "ScreenTrans.exe"
+    legacy.write_text("", encoding="utf-8")
+
+    resolved = packaged_launcher._resolve_packaged_executable(
+        tmp_path,
+        packaged_launcher.CLIENT_BUNDLE_EXE,
+        "ScreenTrans.exe",
+    )
+
+    assert resolved == legacy
 
 
 def test_packaged_launcher_smoke_test_reports_ready(capsys):

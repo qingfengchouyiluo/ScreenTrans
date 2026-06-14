@@ -79,8 +79,10 @@ if ($DryRun) {
     return
 }
 
-$ClientExe = Join-Path $PackageRoot 'ScreenTrans.exe'
-$BackendExe = Join-Path $PackageRoot 'ScreenTransBackend.exe'
+$ClientRuntimeDir = Join-Path $PackageRoot 'app'
+$BackendRuntimeDir = Join-Path $PackageRoot 'backend'
+$ClientExe = Join-Path $ClientRuntimeDir 'ScreenTrans.exe'
+$BackendExe = Join-Path $BackendRuntimeDir 'ScreenTransBackend.exe'
 $LauncherExe = Join-Path $PackageRoot 'ScreenTransLauncher.exe'
 $BatchLauncher = Join-Path $PackageRoot 'Start ScreenTrans.bat'
 $DiagnosticsBatchLauncher = Join-Path $PackageRoot 'Run Diagnostics.bat'
@@ -92,6 +94,8 @@ $ReleaseManifest = Join-Path $PackageRoot 'RELEASE-MANIFEST.json'
 $LocalConfig = Join-Path $PackageRoot 'scripts\server.local.ps1'
 
 Assert-Exists -Path $PackageRoot -Label 'portable package directory'
+Assert-Exists -Path $ClientRuntimeDir -Label 'client runtime directory'
+Assert-Exists -Path $BackendRuntimeDir -Label 'backend runtime directory'
 Assert-Exists -Path $ClientExe -Label 'client executable'
 Assert-Exists -Path $BackendExe -Label 'backend executable'
 Assert-Exists -Path $LauncherExe -Label 'launcher executable'
@@ -169,8 +173,8 @@ Assert-TextDoesNotContain -Text $TrialGuideText -Unexpected $ForbiddenKeyPrefix 
 $ManifestText = Get-Content -Raw -Encoding UTF8 -Path $ReleaseManifest
 $ManifestPayload = $ManifestText | ConvertFrom-Json
 Assert-TextContains -Text $ManifestText -Expected 'ScreenTransLauncher.exe' -Label 'RELEASE-MANIFEST.json'
-Assert-TextContains -Text $ManifestText -Expected 'ScreenTrans.exe' -Label 'RELEASE-MANIFEST.json'
-Assert-TextContains -Text $ManifestText -Expected 'ScreenTransBackend.exe' -Label 'RELEASE-MANIFEST.json'
+Assert-TextContains -Text $ManifestText -Expected 'app\\ScreenTrans.exe' -Label 'RELEASE-MANIFEST.json'
+Assert-TextContains -Text $ManifestText -Expected 'backend\\ScreenTransBackend.exe' -Label 'RELEASE-MANIFEST.json'
 Assert-TextDoesNotContain -Text $ManifestText -Unexpected $ForbiddenApiKeyName -Label 'RELEASE-MANIFEST.json'
 Assert-TextDoesNotContain -Text $ManifestText -Unexpected $ForbiddenKeyPrefix -Label 'RELEASE-MANIFEST.json'
 if ([string]::IsNullOrWhiteSpace([string]$ManifestPayload.version)) {

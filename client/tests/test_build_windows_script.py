@@ -61,6 +61,32 @@ def test_build_windows_script_checks_pyinstaller_exit_code():
     assert "PyInstaller failed" in content
 
 
+def test_build_windows_script_uses_onedir_for_client_and_backend_speed():
+    content = SCRIPT.read_text(encoding="utf-8")
+    client_invocation = content[
+        content.index('-Name "ScreenTrans"') : content.index(
+            '-Name "ScreenTransBackend"'
+        )
+    ]
+    backend_invocation = content[
+        content.index('-Name "ScreenTransBackend"') : content.index(
+            '-Name "ScreenTransLauncher"'
+        )
+    ]
+    launcher_invocation = content[content.index('-Name "ScreenTransLauncher"') :]
+
+    assert "-OneDir" in client_invocation
+    assert "-OneDir" in backend_invocation
+    assert "-OneDir" not in launcher_invocation
+    assert "--onedir" in content
+    assert "--onefile" in content
+    assert "Move-OneDirBundle -Name \"ScreenTrans\" -Destination $ClientRuntimeDir" in content
+    assert (
+        "Move-OneDirBundle -Name \"ScreenTransBackend\" -Destination $BackendRuntimeDir"
+        in content
+    )
+
+
 def test_build_windows_script_builds_backend_without_console_window():
     content = SCRIPT.read_text(encoding="utf-8")
     backend_invocation = content[
@@ -79,6 +105,8 @@ def test_build_windows_script_creates_portable_release_artifacts():
     assert "ScreenTrans-portable.zip" in content
     assert "ScreenTrans-portable.zip.sha256" in content
     assert "ScreenTransLauncher.exe" in content
+    assert "app\\ScreenTrans.exe" in content
+    assert "backend\\ScreenTransBackend.exe" in content
     assert "Start ScreenTrans.bat" in content
     assert "Run Diagnostics.bat" in content
     assert "diagnose.ps1" in content
@@ -114,7 +142,8 @@ def test_build_windows_script_writes_release_version_manifest():
     assert "built_at_utc" in content
     assert "sha256" in content
     assert "ScreenTransLauncher.exe" in content
-    assert "ScreenTransBackend.exe" in content
+    assert "app\\ScreenTrans.exe" in content
+    assert "backend\\ScreenTransBackend.exe" in content
 
 
 def test_build_windows_script_writes_diagnostics_entrypoints():
@@ -242,7 +271,8 @@ def test_verify_release_script_checks_release_manifest():
     assert "missing version" in content
     assert "missing sha256" in content
     assert "invalid sha256" in content
-    assert "ScreenTransBackend.exe" in content
+    assert "app\\\\ScreenTrans.exe" in content
+    assert "backend\\\\ScreenTransBackend.exe" in content
 
 
 def test_verify_release_script_checks_zip_hash_and_entries():
@@ -255,6 +285,8 @@ def test_verify_release_script_checks_zip_hash_and_entries():
     assert "Assert-ZipDoesNotContain" in content
     assert "server.local.ps1" in content
     assert "ScreenTransLauncher.exe" in content
+    assert "client runtime directory" in content
+    assert "backend runtime directory" in content
     assert "Run Diagnostics.bat" in content
 
 

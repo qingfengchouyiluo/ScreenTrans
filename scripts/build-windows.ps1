@@ -17,6 +17,8 @@ $AppVersion = (& $Python -c "from shared.version import APP_VERSION; print(APP_V
 $ReleaseChannel = (& $Python -c "from shared.version import RELEASE_CHANNEL; print(RELEASE_CHANNEL)").Trim()
 $WindowsDist = Join-Path $Root "dist\windows"
 $PackageDir = Join-Path $WindowsDist "ScreenTrans"
+$ClientRuntimeDir = Join-Path $PackageDir "app"
+$BackendRuntimeDir = Join-Path $PackageDir "backend"
 $BuildRoot = Join-Path $Root "build\pyinstaller"
 $SpecDir = Join-Path $BuildRoot "spec"
 $WorkRoot = Join-Path $BuildRoot "work"
@@ -65,8 +67,8 @@ $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 $PackageRoot = $PSScriptRoot
-$BackendExe = Join-Path $PackageRoot "ScreenTransBackend.exe"
-$ClientExe = Join-Path $PackageRoot "ScreenTrans.exe"
+$BackendExe = Join-Path $PackageRoot "backend\ScreenTransBackend.exe"
+$ClientExe = Join-Path $PackageRoot "app\ScreenTrans.exe"
 $LocalConfig = Join-Path $PackageRoot "scripts\server.local.ps1"
 $BackendUrl = "http://{0}:{1}" -f $BackendHost, $BackendPort
 
@@ -361,8 +363,8 @@ $ErrorActionPreference = "Continue"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 $PackageRoot = $PSScriptRoot
-$ClientExe = Join-Path $PackageRoot "ScreenTrans.exe"
-$BackendExe = Join-Path $PackageRoot "ScreenTransBackend.exe"
+$ClientExe = Join-Path $PackageRoot "app\ScreenTrans.exe"
+$BackendExe = Join-Path $PackageRoot "backend\ScreenTransBackend.exe"
 $LauncherExe = Join-Path $PackageRoot "ScreenTransLauncher.exe"
 $Launcher = Join-Path $PackageRoot "Start ScreenTrans.bat"
 $Readme = Join-Path $PackageRoot "README.txt"
@@ -530,8 +532,8 @@ function Write-ReleaseManifest {
         package = "ScreenTrans-portable"
         files = @(
             New-ReleaseFileEntry -PackageRoot $PackageDir -RelativePath "ScreenTransLauncher.exe"
-            New-ReleaseFileEntry -PackageRoot $PackageDir -RelativePath "ScreenTrans.exe"
-            New-ReleaseFileEntry -PackageRoot $PackageDir -RelativePath "ScreenTransBackend.exe"
+            New-ReleaseFileEntry -PackageRoot $PackageDir -RelativePath "app\ScreenTrans.exe"
+            New-ReleaseFileEntry -PackageRoot $PackageDir -RelativePath "backend\ScreenTransBackend.exe"
             New-ReleaseFileEntry -PackageRoot $PackageDir -RelativePath "Start ScreenTrans.bat"
             New-ReleaseFileEntry -PackageRoot $PackageDir -RelativePath "Run Diagnostics.bat"
             New-ReleaseFileEntry -PackageRoot $PackageDir -RelativePath "start-packaged.ps1"
@@ -610,23 +612,43 @@ function Remove-LegacyReleaseArtifacts {
     }
 }
 
+function Move-OneDirBundle {
+    param(
+        [string]$Name,
+        [string]$Destination
+    )
+
+    $BuiltDir = Join-Path $PackageDir $Name
+    if (-not (Test-Path $BuiltDir)) {
+        throw "Missing PyInstaller one-dir output for ${Name}: $BuiltDir"
+    }
+
+    if (Test-Path $Destination) {
+        Remove-Item -LiteralPath $Destination -Recurse -Force
+    }
+
+    Move-Item -LiteralPath $BuiltDir -Destination $Destination -Force
+}
+
 function Invoke-PyInstaller {
     param(
         [string]$Name,
         [string]$Entry,
         [switch]$Windowed,
+        [switch]$OneDir,
         [string]$Icon = "",
         [string[]]$AddData = @(),
         [string[]]$HiddenImports = @()
     )
 
     $Mode = if ($Windowed) { "--windowed" } else { "--console" }
+    $BundleMode = if ($OneDir) { "--onedir" } else { "--onefile" }
     $Arguments = @(
         "-m",
         "PyInstaller",
         "--noconfirm",
         "--clean",
-        "--onefile",
+        $BundleMode,
         $Mode,
         "--name",
         $Name,
@@ -695,6 +717,7 @@ Invoke-PyInstaller `
     -Name "ScreenTrans" `
     -Entry "client\app\main.py" `
     -Windowed `
+    -OneDir `
     -Icon $ClientIcon `
     -AddData @(
         $ClientAssetsData
@@ -703,17 +726,20 @@ Invoke-PyInstaller `
         "pynput.keyboard._win32",
         "pynput._util.win32"
     )
+Move-OneDirBundle -Name "ScreenTrans" -Destination $ClientRuntimeDir
 
 Invoke-PyInstaller `
     -Name "ScreenTransBackend" `
     -Entry "server\app\main.py" `
     -Windowed `
+    -OneDir `
     -HiddenImports @(
         "uvicorn.loops.auto",
         "uvicorn.protocols.http.auto",
         "uvicorn.protocols.websockets.auto",
         "uvicorn.lifespan.on"
     )
+Move-OneDirBundle -Name "ScreenTransBackend" -Destination $BackendRuntimeDir
 
 Invoke-PyInstaller `
     -Name "ScreenTransLauncher" `
