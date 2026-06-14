@@ -1,111 +1,55 @@
 # ScreenTrans
 
-ScreenTrans is a Windows desktop utility for screenshot capture, annotation, pinning, and screenshot translation.
+ScreenTrans 是一款 Windows 截图翻译贴图工具。它的目标是把类似 Snipaste 的截图、标注、贴图体验，和截图内容翻译合到一个轻量桌面软件里。
 
-The current MVP supports global hotkeys, screenshot selection, annotation, clipboard copy, pinned screenshots, OpenAI-compatible translation providers, OCR fast mode, local API configuration, translation history, diagnostics, and Windows portable packaging.
+当前版本是 `0.2.0-rc1`，定位为发布候选版，适合个人试用、小范围测试和继续迭代。
 
-## Project Layout
+## 主要功能
 
-```text
-client/    Python + PySide6 desktop client
-server/    FastAPI backend gateway
-docs/      Product, API, and usage notes
-scripts/   PowerShell run/build helpers
-```
+- `F1` 截图：支持智能建议选区、手动框选、确认后复制到系统剪贴板。
+- 截图标注：支持矩形、圆形、箭头、画笔、马赛克、颜色、线条粗细、撤销和保存图片。
+- `F2` 贴图：把最近截图固定在屏幕上，支持拖动、滚轮缩放、右键复制/保存/重置/关闭。
+- `F3` 翻译：翻译当前贴图或最近截图，并把译文覆盖渲染到原截图上。
+- 单贴图流程：翻译后复用当前贴图，单击可在原图和译图之间切换。
+- OpenAI 兼容接口：支持自定义 Base URL、API Key、视觉模型、文本翻译模型。
+- OCR 快速模式：先 OCR 再用文本模型翻译，用于降低视觉模型翻译耗时。
+- 本地配置保存：API Key 只保存在用户本机配置文件中，不写入仓库和发布包。
+- Windows 便携版：可生成 `ScreenTrans-portable.zip`，普通用户解压后双击启动器使用。
 
-## Requirements
+## 普通用户使用
 
-- Windows 10 or later
-- Python 3.11 or later
-
-## Setup
-
-Create and activate a virtual environment:
-
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-python -m pip install -r client\requirements.txt -r server\requirements.txt
-```
-
-## Run The Client
-
-```powershell
-.\scripts\run-client.ps1
-```
-
-Smoke test without opening the desktop app:
-
-```powershell
-python -m client.app.main --smoke-test
-```
-
-## Run The Server
-
-```powershell
-.\scripts\run-server.ps1
-```
-
-Then open:
+从 GitHub Release 下载：
 
 ```text
-http://127.0.0.1:8000/health
+ScreenTrans-portable.zip
 ```
 
-Smoke test without starting a long-running server:
+解压后优先双击：
 
-```powershell
-python -m server.app.main --smoke-test
+```text
+ScreenTransLauncher.exe
 ```
 
-## One-Click Local Start
+备用入口：
 
-To start the backend and client together:
-
-```powershell
-.\scripts\start-all.ps1
+```text
+Start ScreenTrans.bat
+Run Diagnostics.bat
 ```
 
-The script checks `127.0.0.1:8000` first. If the backend is already running, it only starts the client. If the backend is not running, it starts the backend in the background and then opens the client.
+不要只单独双击 `app\ScreenTrans.exe`，因为翻译后端也需要一起启动。
 
-If the backend is already running but its provider/model/text-model configuration does not match the current local config, the script restarts the ScreenTrans backend so the saved API settings take effect.
+## API 配置
 
-Dry-run mode is available for script verification without opening the app:
+首次使用真实翻译时，在客户端设置页填写：
 
-```powershell
-.\scripts\start-all.ps1 -DryRun
-```
+- `Provider`：选择 `openai_compatible` 或界面中的 OpenAI 兼容选项。
+- `Base URL`：你的 OpenAI 兼容接口地址，例如 `http://127.0.0.1:8317/v1`。
+- `API Key`：你的反代或中转站 Key。
+- `视觉模型`：支持图片理解的模型，用于视觉模型模式。
+- `文本翻译模型`：更快的文本模型，用于 OCR 快速模式。
 
-Backend translation provider selection:
-
-```powershell
-$env:TRANSLATION_PROVIDER = "mock"
-.\scripts\run-server.ps1
-```
-
-Supported backend providers:
-
-- `mock`: deterministic mock OCR and translation blocks.
-- `openai_compatible`: a local or self-hosted OpenAI-compatible vision model API.
-
-OpenAI-compatible provider configuration:
-
-For normal use, save the OpenAI-compatible provider config once:
-
-```powershell
-.\scripts\configure-openai-compatible.ps1
-```
-
-After that, start the backend normally:
-
-```powershell
-.\scripts\run-server.ps1
-```
-
-The configuration is saved to `scripts\server.local.ps1`, which is ignored by Git.
-
-Temporary one-window configuration is also supported:
+也可以用 PowerShell 临时启动：
 
 ```powershell
 $env:TRANSLATION_PROVIDER = "openai_compatible"
@@ -116,72 +60,84 @@ $env:OPENAI_COMPATIBLE_TEXT_MODEL = "<your faster text model name>"
 .\scripts\run-server.ps1
 ```
 
-CPAMC-style aliases are also supported:
+仓库不会包含真实 API Key。客户端保存的真实配置位于用户本机，例如 `%APPDATA%\ScreenTrans\server.local.ps1`，这个文件不要上传、不要发给别人。
+
+## 开发环境
+
+要求：
+
+- Windows 10 或更高版本
+- Python 3.11 或更高版本
+
+安装依赖：
 
 ```powershell
-$env:TRANSLATION_PROVIDER = "cpamc"
-$env:CPAMC_BASE_URL = "http://127.0.0.1:8317/v1"
-$env:CPAMC_API_KEY = "<your local reverse proxy key>"
-$env:CPAMC_MODEL = "<your vision model name>"
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r client\requirements.txt -r server\requirements.txt
+```
+
+一键启动开发版：
+
+```powershell
+.\scripts\start-all.ps1
+```
+
+单独启动：
+
+```powershell
 .\scripts\run-server.ps1
+.\scripts\run-client.ps1
 ```
 
-Standard OpenAI-compatible environment names are also accepted: `OPENAI_BASE_URL`, `OPENAI_API_KEY`, and `OPENAI_MODEL`.
-
-Provider API keys are saved only to the local ignored backend config file when using the desktop client's API settings. The OpenAI-compatible provider requires a custom Base URL and does not default to the official OpenAI API.
-
-## Test
+运行测试：
 
 ```powershell
-python -m pytest client\tests server\tests
+python -m pytest
 ```
 
-## Build And Verify A Portable Release
+## 打包发布
 
-Build the Windows portable package:
+生成 Windows 便携版：
 
 ```powershell
 .\scripts\build-windows.ps1
 ```
 
-The build creates:
-
-```text
-dist\windows\ScreenTrans-portable
-dist\windows\ScreenTrans-portable.zip
-```
-
-The portable package includes:
-
-- `Start ScreenTrans.bat`: normal user startup.
-- `Run Diagnostics.bat`: double-click diagnostics for missing files, executable smoke tests, and backend health.
-- `RELEASE-MANIFEST.json`: release version, build time, package file list, and excluded secret/image categories.
-
-Verify the generated package:
+验证发布包：
 
 ```powershell
 .\scripts\verify-release.ps1
 ```
 
-The release verifier checks required executables, launchers, diagnostics entrypoints, README, trial guide, release manifest, local-secret exclusions, and packaged executable smoke tests. Real API keys are not included in the repository or release package.
+生成结果：
 
-## Brand Assets
+```text
+dist\windows\ScreenTrans-portable
+dist\windows\ScreenTrans-portable.zip
+dist\windows\ScreenTrans-portable.zip.sha256
+```
 
-The formal app logo and icon assets live under `client/app/assets/`:
+`dist/` 和 `build/` 不提交到 Git。发布到 GitHub 时，把 `ScreenTrans-portable.zip` 和 `.sha256` 作为 Release 附件上传。
 
-- `client/app/assets/brand/screentrans-mark.svg`
-- `client/app/assets/brand/screentrans-lockup.svg`
-- `client/app/assets/brand/screentrans-lockup.png`
-- `client/app/assets/icons/screentrans.ico`
-- `client/app/assets/icons/screentrans-*.png`
+## 项目结构
 
-## Current MVP Status
+```text
+client/    PySide6 Windows 客户端
+server/    FastAPI 本地翻译后端
+shared/    客户端和后端共享配置、版本和工具
+scripts/   启动、配置、打包和验证脚本
+docs/      用户说明、API 说明、发布说明和检查清单
+```
 
-- Screenshot capture is available with `F1`; confirmed captures are copied to the clipboard and can be annotated before confirmation.
-- Pin-to-screen is available with `F2` for the latest confirmed screenshot.
-- Screenshot translation is available with `F3` for the latest confirmed screenshot.
-- The backend supports `mock`, `openai_compatible`, and `cpamc` translation providers.
-- OCR fast mode can use a separate text translation model for better speed.
-- The client can save API configuration locally and ask the backend to reload it automatically.
-- The portable package includes `Start ScreenTrans.bat`, `Run Diagnostics.bat`, `README.txt`, `TRIAL-GUIDE.txt`, and `RELEASE-MANIFEST.json` for trial users.
-- API keys must never be placed in the client.
+## 隐私和安全
+
+- 截图默认只复制到剪贴板，不长期保存到本地历史。
+- 翻译历史只保存时间、语言、request_id、尺寸、文本块数量和译文摘要，不保存截图原图。
+- API Key 不应写入代码、README、测试、提交记录或 GitHub Release。
+- 打包验证会检查发布包里是否误包含 `server.local.ps1` 等本地配置文件。
+
+## 当前状态
+
+ScreenTrans 目前仍处于 `0.2.0-rc1` 发布候选阶段。核心截图、贴图、翻译、配置保存、打包和诊断流程已经可用，但真实翻译速度和覆盖渲染质量仍会受模型能力、接口速度、截图区域大小和 OCR 效果影响。
