@@ -1,54 +1,34 @@
 from __future__ import annotations
 
+from shared.local_server_config import LocalServerConfig, save_local_server_config
+
 from client.app import packaged_launcher
 
 
-def test_packaged_launcher_runs_packaged_script_without_shelling_batch(tmp_path):
-    script = tmp_path / "start-packaged.ps1"
-    batch = tmp_path / "Start ScreenTrans.bat"
-    script.write_text("Write-Host 'start'", encoding="utf-8")
-    batch.write_text("@echo off", encoding="utf-8")
-    launched: list[tuple[object, object]] = []
+def test_packaged_launcher_runs_startup_without_shelling_batch(tmp_path):
+    launched: list[object] = []
 
-    def fake_powershell_runner(
-        script_path: object,
-        working_directory: object,
-    ) -> None:
-        launched.append((script_path, working_directory))
+    def fake_startup_runner(package_root: object) -> None:
+        launched.append(package_root)
 
     exit_code = packaged_launcher.launch_packaged_app(
         package_root=tmp_path,
-        powershell_runner=fake_powershell_runner,
+        startup_runner=fake_startup_runner,
     )
 
     assert exit_code == 0
-    assert launched == [(script, tmp_path)]
+    assert launched == [tmp_path]
 
 
-def test_packaged_launcher_returns_error_when_packaged_script_is_missing(tmp_path):
+def test_packaged_launcher_reports_startup_failure(tmp_path):
     messages: list[str] = []
 
-    exit_code = packaged_launcher.launch_packaged_app(
-        package_root=tmp_path,
-        powershell_runner=lambda _script_path, _working_directory: None,
-        message_sink=messages.append,
-    )
-
-    assert exit_code == 1
-    assert "start-packaged.ps1" in messages[0]
-
-
-def test_packaged_launcher_reports_hidden_powershell_failure(tmp_path):
-    script = tmp_path / "start-packaged.ps1"
-    script.write_text("Write-Host 'start'", encoding="utf-8")
-    messages: list[str] = []
-
-    def fake_powershell_runner(_script_path: object, _working_directory: object) -> None:
+    def fake_startup_runner(_package_root: object) -> None:
         raise PermissionError("access denied")
 
     exit_code = packaged_launcher.launch_packaged_app(
         package_root=tmp_path,
-        powershell_runner=fake_powershell_runner,
+        startup_runner=fake_startup_runner,
         message_sink=messages.append,
     )
 
@@ -57,35 +37,173 @@ def test_packaged_launcher_reports_hidden_powershell_failure(tmp_path):
     assert "access denied" in messages[0]
 
 
-def test_hidden_powershell_runner_uses_no_window_flag(monkeypatch, tmp_path):
-    script = tmp_path / "start-packaged.ps1"
-    script.write_text("Write-Host 'start'", encoding="utf-8")
-    launched: dict[str, object] = {}
+def test_packaged_startup_starts_client_and_backend_when_port_is_closed(
+    monkeypatch,
+    tmp_path,
+):
+    client = tmp_path / "ScreenTrans.exe"
+    backend = tmp_path / "ScreenTransBackend.exe"
+    client.write_text("", encoding="utf-8")
+    backend.write_text("", encoding="utf-8")
+    events: list[tuple[str, object]] = []
 
-    def fake_popen(args: object, **kwargs: object) -> object:
-        launched["args"] = args
-        launched["kwargs"] = kwargs
+    monkeypatch.setattr(packaged_launcher, "_is_tcp_port_open", lambda _host, _port: False)
+    monkeypatch.setattr(
+        packaged_launcher,
+        "_start_client",
+        lambda path, root: events.append(("client", (path, root))),
+    )
+    monkeypatch.setattr(
+        packaged_launcher,
+        "_start_backend",
+        lambda path, root, environment: events.append(("backend", (path, root, environment))),
+    )
+
+    packaged_launcher.run_packaged_startup(tmp_path)
+
+    assert events[0] == ("client", (client, tmp_path))
+    assert events[1][0] == "backend"
+    assert events[1][1][0:2] == (backend, tmp_path)
+    assert events[1][1][2]["TRANSLATION_PROVIDER"] == "mock"
+
+
+def test_packaged_startup_restarts_mismatched_screentrans_backend(
+    monkeypatch,
+    tmp_path,
+):
+    client = tmp_path / "ScreenTrans.exe"
+    backend = tmp_path / "ScreenTransBackend.exe"
+    client.write_text("", encoding="utf-8")
+    backend.write_text("", encoding="utf-8")
+    events: list[str] = []
+
+    save_local_server_config(
+        tmp_path / "scripts" / "server.local.ps1",
+        LocalServerConfig(provider="openai_compatible", base_url="http://new.local/v1"),
+    )
+    monkeypatch.setattr(packaged_launcher, "_is_tcp_port_open", lambda _host, _port: True)
+    monkeypatch.setattr(
+        packaged_launcher,
+        "_get_backend_health",
+        lambda: {
+            "app": "ScreenTrans API",
+            "provider": "mock",
+        },
+    )
+    monkeypatch.setattr(
+        packaged_launcher,
+        "_start_client",
+        lambda _path, _root: events.append("client"),
+    )
+    monkeypatch.setattr(
+        packaged_launcher,
+        "_restart_existing_screentrans_backend",
+        lambda _health: events.append("restart") or True,
+    )
+    monkeypatch.setattr(
+        packaged_launcher,
+        "_start_backend",
+        lambda _path, _root, _environment: events.append("backend"),
+    )
+
+    packaged_launcher.run_packaged_startup(tmp_path)
+
+    assert events == ["client", "restart", "backend"]
+
+
+def test_local_config_is_applied_to_backend_environment(monkeypatch, tmp_path):
+    monkeypatch.delenv("TRANSLATION_PROVIDER", raising=False)
+    monkeypatch.delenv("OPENAI_COMPATIBLE_BASE_URL", raising=False)
+    monkeypatch.delenv("OPENAI_COMPATIBLE_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_COMPATIBLE_MODEL", raising=False)
+    monkeypatch.delenv("OPENAI_COMPATIBLE_TEXT_MODEL", raising=False)
+    monkeypatch.delenv("OPENAI_COMPATIBLE_TEXT_TIMEOUT_SECONDS", raising=False)
+    monkeypatch.delenv("OPENAI_COMPATIBLE_TEXT_RETRY", raising=False)
+    save_local_server_config(
+        tmp_path / "scripts" / "server.local.ps1",
+        LocalServerConfig(
+            provider="openai_compatible",
+            base_url="http://127.0.0.1:8317/v1",
+            api_key="local-key",
+            model="vision-model",
+            text_model="text-model",
+            text_timeout_seconds=12.5,
+            text_retry_enabled=True,
+        ),
+    )
+
+    config, environment = packaged_launcher._load_local_server_config_and_environment(tmp_path)
+
+    assert config.provider == "openai_compatible"
+    assert environment["TRANSLATION_PROVIDER"] == "openai_compatible"
+    assert environment["OPENAI_COMPATIBLE_BASE_URL"] == "http://127.0.0.1:8317/v1"
+    assert environment["OPENAI_COMPATIBLE_API_KEY"] == "local-key"
+    assert environment["OPENAI_COMPATIBLE_MODEL"] == "vision-model"
+    assert environment["OPENAI_COMPATIBLE_TEXT_MODEL"] == "text-model"
+    assert environment["OPENAI_COMPATIBLE_TEXT_TIMEOUT_SECONDS"] == "12.5"
+    assert environment["OPENAI_COMPATIBLE_TEXT_RETRY"] == "true"
+    assert "TRANSLATION_PROVIDER" not in packaged_launcher.os.environ
+
+
+def test_client_and_backend_start_detached(monkeypatch, tmp_path):
+    client = tmp_path / "ScreenTrans.exe"
+    backend = tmp_path / "ScreenTransBackend.exe"
+    launches: list[tuple[list[str], dict[str, object]]] = []
+
+    def fake_popen(args: list[str], **kwargs: object) -> object:
+        launches.append((args, kwargs))
         return object()
 
-    monkeypatch.setattr(packaged_launcher.sys, "platform", "win32")
-    monkeypatch.setattr(packaged_launcher.subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
     monkeypatch.setattr(packaged_launcher.subprocess, "Popen", fake_popen)
-    monkeypatch.setattr(packaged_launcher, "_windows_powershell_exe", lambda: "powershell.exe")
+    monkeypatch.setattr(packaged_launcher, "windows_detached_process_flags", lambda: 8)
+    monkeypatch.setattr(packaged_launcher, "windows_detached_no_window_flags", lambda: 16)
 
-    packaged_launcher.run_powershell_script_hidden(script, tmp_path)
+    packaged_launcher._start_client(client, tmp_path)
+    packaged_launcher._start_backend(backend, tmp_path, {"TRANSLATION_PROVIDER": "mock"})
 
-    assert launched["args"] == [
-        "powershell.exe",
-        "-NoProfile",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-File",
-        str(script),
+    assert launches[0][0] == [str(client)]
+    assert launches[0][1]["creationflags"] == 8
+    assert launches[0][1]["stdin"] is packaged_launcher.subprocess.DEVNULL
+    assert launches[0][1]["stdout"] is packaged_launcher.subprocess.DEVNULL
+    assert launches[0][1]["stderr"] is packaged_launcher.subprocess.DEVNULL
+    assert launches[0][1]["close_fds"] is True
+    assert launches[1][0] == [
+        str(backend),
+        "--host",
+        packaged_launcher.BACKEND_HOST,
+        "--port",
+        str(packaged_launcher.BACKEND_PORT),
     ]
-    assert launched["kwargs"] == {
-        "cwd": str(tmp_path),
-        "creationflags": 0x08000000,
-    }
+    assert launches[1][1]["creationflags"] == 16
+    assert launches[1][1]["stdin"] is packaged_launcher.subprocess.DEVNULL
+    assert launches[1][1]["stdout"] is packaged_launcher.subprocess.DEVNULL
+    assert launches[1][1]["stderr"] is packaged_launcher.subprocess.DEVNULL
+    assert launches[1][1]["close_fds"] is True
+    assert launches[1][1]["env"] == {"TRANSLATION_PROVIDER": "mock"}
+
+
+def test_backend_health_matches_openai_compatible_config():
+    config = LocalServerConfig(
+        provider="openai_compatible",
+        base_url="http://127.0.0.1:8317/v1",
+        model="vision-model",
+        text_model="text-model",
+        text_timeout_seconds=12.5,
+        text_retry_enabled=True,
+    )
+
+    assert packaged_launcher._backend_matches_local_config(
+        {
+            "app": "ScreenTrans API",
+            "provider": "openai_compatible",
+            "openai_compatible_base_url": "http://127.0.0.1:8317/v1",
+            "openai_compatible_model": "vision-model",
+            "openai_compatible_text_model": "text-model",
+            "openai_compatible_text_timeout_seconds": 12.5,
+            "openai_compatible_text_retry_enabled": True,
+        },
+        config,
+    )
 
 
 def test_packaged_launcher_smoke_test_reports_ready(capsys):
