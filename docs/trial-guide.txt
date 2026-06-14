@@ -14,7 +14,7 @@ ScreenTrans 试用说明
 3. 填写 Base URL、API Key、视觉模型。
 4. 如果使用 OCR 快速模式，建议再填写一个更快的文本翻译模型。
 5. 点击“保存 API 配置”，确认设置页显示保存成功，然后点击“测试 API”。
-6. API Key 只保存在你电脑本地的 scripts\server.local.ps1，不要把这个文件发给别人。
+6. API Key 只保存在你电脑本地的 `%APPDATA%\ScreenTrans\server.local.ps1`，不要把这个文件发给别人。
 
 三、截图和翻译
 1. 按 F1 框选截图。

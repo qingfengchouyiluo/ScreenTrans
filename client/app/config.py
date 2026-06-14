@@ -193,7 +193,7 @@ def save_hotkeys(settings_path: Path, hotkeys: HotkeyMap) -> None:
 
 def default_help_readme_path(local_server_config_path: Path) -> Path:
     if getattr(sys, "frozen", False):
-        return local_server_config_path.parent.parent / "README.txt"
+        return Path(sys.executable).resolve().parent / "README.txt"
 
     return Path(__file__).resolve().parents[2] / "docs" / "windows-portable-readme.txt"
 

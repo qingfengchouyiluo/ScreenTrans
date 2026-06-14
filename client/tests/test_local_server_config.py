@@ -7,6 +7,7 @@ from shared.local_server_config import (
     default_local_server_config_path,
     load_local_server_config,
     save_local_server_config,
+    user_local_server_config_path,
 )
 
 
@@ -51,6 +52,27 @@ def test_load_missing_local_server_config_defaults_to_mock(tmp_path):
     assert loaded.text_retry_enabled is False
 
 
+def test_complete_openai_compatible_fields_promote_mock_provider(tmp_path):
+    path = tmp_path / "server.local.ps1"
+
+    save_local_server_config(
+        path,
+        LocalServerConfig(
+            provider="mock",
+            base_url="http://127.0.0.1:8317/v1",
+            api_key="local-key",
+            model="vision-model",
+        ),
+    )
+
+    loaded = load_local_server_config(path)
+
+    assert loaded.provider == "openai_compatible"
+    assert "TRANSLATION_PROVIDER = 'openai_compatible'" in path.read_text(
+        encoding="utf-8"
+    )
+
+
 def test_load_local_server_config_tolerates_multiline_single_quoted_values(tmp_path):
     path = tmp_path / "server.local.ps1"
     path.write_text(
@@ -90,14 +112,44 @@ def test_load_local_server_config_tolerates_multiline_single_quoted_values(tmp_p
     )
 
 
-def test_default_local_server_config_path_uses_executable_dir_when_frozen(
+def test_default_local_server_config_path_uses_appdata_when_frozen(
     tmp_path,
     monkeypatch,
 ):
     executable = tmp_path / "package" / "ScreenTrans.exe"
+    appdata = tmp_path / "appdata"
+    monkeypatch.setenv("APPDATA", str(appdata))
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "executable", str(executable))
 
     path = default_local_server_config_path()
 
-    assert path == tmp_path / "package" / "scripts" / "server.local.ps1"
+    assert path == appdata / "ScreenTrans" / "server.local.ps1"
+    assert user_local_server_config_path() == path
+
+
+def test_default_local_server_config_path_migrates_legacy_portable_config(
+    tmp_path,
+    monkeypatch,
+):
+    executable = tmp_path / "package" / "ScreenTrans.exe"
+    appdata = tmp_path / "appdata"
+    legacy = tmp_path / "package" / "scripts" / "server.local.ps1"
+    save_local_server_config(
+        legacy,
+        LocalServerConfig(
+            provider="openai_compatible",
+            base_url="http://127.0.0.1:8317/v1",
+            api_key="legacy-key",
+            model="legacy-model",
+        ),
+    )
+    monkeypatch.setenv("APPDATA", str(appdata))
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(executable))
+
+    path = default_local_server_config_path()
+
+    assert path == appdata / "ScreenTrans" / "server.local.ps1"
+    assert load_local_server_config(path).api_key == "legacy-key"
+    assert load_local_server_config(path).model == "legacy-model"

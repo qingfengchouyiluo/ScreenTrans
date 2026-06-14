@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import argparse
+import os
 from pathlib import Path
+import sys
 
 from fastapi import FastAPI
 
@@ -71,6 +73,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main() -> int:
+    _ensure_standard_streams()
     args = build_parser().parse_args()
     if args.smoke_test:
         return run_smoke_test()
@@ -84,6 +87,13 @@ def main() -> int:
         reload=False,
     )
     return 0
+
+
+def _ensure_standard_streams() -> None:
+    if sys.stdout is None:
+        sys.stdout = open(os.devnull, "w", encoding="utf-8")
+    if sys.stderr is None:
+        sys.stderr = open(os.devnull, "w", encoding="utf-8")
 
 
 if __name__ == "__main__":

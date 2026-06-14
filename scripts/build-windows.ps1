@@ -335,8 +335,8 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
-"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "& '.\start-packaged.ps1'"
-set "STARTUP_EXIT_CODE=%ERRORLEVEL%"
+start "" "%~dp0ScreenTransLauncher.exe"
+set "STARTUP_EXIT_CODE=0"
 popd
 if not "%STARTUP_EXIT_CODE%"=="0" (
     echo.
@@ -707,6 +707,7 @@ Invoke-PyInstaller `
 Invoke-PyInstaller `
     -Name "ScreenTransBackend" `
     -Entry "server\app\main.py" `
+    -Windowed `
     -HiddenImports @(
         "uvicorn.loops.auto",
         "uvicorn.protocols.http.auto",

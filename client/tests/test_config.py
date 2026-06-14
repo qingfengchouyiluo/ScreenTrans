@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import sys
+
 from client.app import config as config_module
 from client.app.config import load_config
 from client.app.hotkeys import HotkeyMap
@@ -27,6 +29,20 @@ def test_load_config_uses_defaults(tmp_path):
     assert config_module.TRANSLATION_MODE_OPTIONS["auto"] == "自动选择（推荐）"
     assert config_module.TRANSLATION_MODE_OPTIONS["ocr_text"] == "OCR 快速模式"
     assert config_module.TRANSLATION_SPEED_OPTIONS["fast"] == "速度优先"
+
+
+def test_default_help_readme_path_uses_executable_dir_when_frozen(
+    tmp_path,
+    monkeypatch,
+):
+    executable = tmp_path / "portable" / "ScreenTrans.exe"
+    local_config = tmp_path / "appdata" / "ScreenTrans" / "server.local.ps1"
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(executable))
+
+    readme_path = config_module.default_help_readme_path(local_config)
+
+    assert readme_path == tmp_path / "portable" / "README.txt"
 
 
 def test_load_config_reads_user_settings(tmp_path):

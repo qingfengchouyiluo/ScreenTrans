@@ -61,6 +61,17 @@ def test_build_windows_script_checks_pyinstaller_exit_code():
     assert "PyInstaller failed" in content
 
 
+def test_build_windows_script_builds_backend_without_console_window():
+    content = SCRIPT.read_text(encoding="utf-8")
+    backend_invocation = content[
+        content.index('-Name "ScreenTransBackend"') : content.index(
+            '-Name "ScreenTransLauncher"'
+        )
+    ]
+
+    assert "-Windowed" in backend_invocation
+
+
 def test_build_windows_script_creates_portable_release_artifacts():
     content = SCRIPT.read_text(encoding="utf-8")
 
@@ -127,12 +138,12 @@ def test_build_windows_script_removes_legacy_release_artifacts():
     assert "ScreenshotTranslator-portable.zip" in content
 
 
-def test_build_windows_script_writes_relative_batch_launcher():
+def test_build_windows_script_writes_batch_launcher_that_delegates_to_exe():
     content = SCRIPT.read_text(encoding="utf-8")
 
     assert 'pushd "%~dp0"' in content
-    assert '-Command' in content
-    assert ".\\start-packaged.ps1" in content
+    assert 'start "" "%~dp0ScreenTransLauncher.exe"' in content
+    assert 'powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "& \'.\\start-packaged.ps1\'"' not in content
     assert "%~dp0start-packaged.ps1" not in content
 
 

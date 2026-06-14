@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 import sys
 from dataclasses import dataclass
@@ -24,9 +25,37 @@ class LocalServerConfig:
 
 def default_local_server_config_path() -> Path:
     if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent / "scripts" / "server.local.ps1"
+        return _migrated_user_local_server_config_path()
 
     return Path(__file__).resolve().parents[1] / "scripts" / "server.local.ps1"
+
+
+def user_local_server_config_path() -> Path:
+    app_data = os.getenv("APPDATA")
+    if app_data:
+        return Path(app_data) / "ScreenTrans" / "server.local.ps1"
+
+    return Path.home() / ".screentrans" / "server.local.ps1"
+
+
+def legacy_portable_local_server_config_path() -> Path:
+    return Path(sys.executable).resolve().parent / "scripts" / "server.local.ps1"
+
+
+def _migrated_user_local_server_config_path() -> Path:
+    target = user_local_server_config_path()
+    if target.exists():
+        return target
+
+    legacy = legacy_portable_local_server_config_path()
+    if legacy.exists():
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(legacy.read_bytes())
+        except OSError:
+            return legacy
+
+    return target
 
 
 def load_local_server_config(path: Path) -> LocalServerConfig:
@@ -39,32 +68,38 @@ def load_local_server_config(path: Path) -> LocalServerConfig:
         return LocalServerConfig()
 
     env = _parse_powershell_env_assignments(lines)
+    base_url = _first_non_empty(
+        env,
+        "OPENAI_COMPATIBLE_BASE_URL",
+        "CPAMC_BASE_URL",
+        "OPENAI_BASE_URL",
+    )
+    api_key = _first_non_empty(
+        env,
+        "OPENAI_COMPATIBLE_API_KEY",
+        "CPAMC_API_KEY",
+        "OPENAI_API_KEY",
+    )
+    model = _first_non_empty(
+        env,
+        "OPENAI_COMPATIBLE_MODEL",
+        "CPAMC_MODEL",
+        "OPENAI_MODEL",
+    )
     return LocalServerConfig(
-        provider=_normalize_provider(
+        provider=_resolve_provider(
             _first_non_empty(
                 env,
                 "TRANSLATION_PROVIDER",
                 "SCREENSHOT_TRANSLATOR_PROVIDER",
-            )
+            ),
+            base_url=base_url,
+            api_key=api_key,
+            model=model,
         ),
-        base_url=_first_non_empty(
-            env,
-            "OPENAI_COMPATIBLE_BASE_URL",
-            "CPAMC_BASE_URL",
-            "OPENAI_BASE_URL",
-        ),
-        api_key=_first_non_empty(
-            env,
-            "OPENAI_COMPATIBLE_API_KEY",
-            "CPAMC_API_KEY",
-            "OPENAI_API_KEY",
-        ),
-        model=_first_non_empty(
-            env,
-            "OPENAI_COMPATIBLE_MODEL",
-            "CPAMC_MODEL",
-            "OPENAI_MODEL",
-        ),
+        base_url=base_url,
+        api_key=api_key,
+        model=model,
         text_model=_first_non_empty(
             env,
             "OPENAI_COMPATIBLE_TEXT_MODEL",
@@ -85,20 +120,28 @@ def load_local_server_config(path: Path) -> LocalServerConfig:
 
 
 def save_local_server_config(path: Path, config: LocalServerConfig) -> None:
-    provider = _normalize_provider(config.provider)
+    base_url = config.base_url.strip()
+    api_key = config.api_key.strip()
+    model = config.model.strip()
+    provider = _resolve_provider(
+        config.provider,
+        base_url=base_url,
+        api_key=api_key,
+        model=model,
+    )
     lines = [
         f"$env:TRANSLATION_PROVIDER = '{_escape_powershell_value(provider)}'",
         (
             "$env:OPENAI_COMPATIBLE_BASE_URL = "
-            f"'{_escape_powershell_value(config.base_url.strip())}'"
+            f"'{_escape_powershell_value(base_url)}'"
         ),
         (
             "$env:OPENAI_COMPATIBLE_API_KEY = "
-            f"'{_escape_powershell_value(config.api_key.strip())}'"
+            f"'{_escape_powershell_value(api_key)}'"
         ),
         (
             "$env:OPENAI_COMPATIBLE_MODEL = "
-            f"'{_escape_powershell_value(config.model.strip())}'"
+            f"'{_escape_powershell_value(model)}'"
         ),
         (
             "$env:OPENAI_COMPATIBLE_TEXT_MODEL = "
@@ -162,6 +205,20 @@ def _first_non_empty(values: dict[str, str], *names: str) -> str:
 def _normalize_provider(provider: str) -> str:
     normalized = provider.strip().lower()
     return normalized or "mock"
+
+
+def _resolve_provider(
+    provider: str,
+    *,
+    base_url: str,
+    api_key: str,
+    model: str,
+) -> str:
+    normalized = _normalize_provider(provider)
+    if normalized == "mock" and base_url.strip() and api_key.strip() and model.strip():
+        return "openai_compatible"
+
+    return normalized
 
 
 def _float_from_env(

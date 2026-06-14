@@ -12,7 +12,11 @@ from typing import Callable
 from urllib.error import URLError
 from urllib.request import urlopen
 
-from shared.local_server_config import LocalServerConfig, load_local_server_config
+from shared.local_server_config import (
+    LocalServerConfig,
+    default_local_server_config_path,
+    load_local_server_config,
+)
 
 
 StartupRunner = Callable[[Path], None]
@@ -95,7 +99,12 @@ def _require_file(path: Path, label: str) -> None:
 def _load_local_server_config_and_environment(
     root: Path,
 ) -> tuple[LocalServerConfig, dict[str, str]]:
-    config = load_local_server_config(root / "scripts" / "server.local.ps1")
+    config_path = (
+        default_local_server_config_path()
+        if getattr(sys, "frozen", False)
+        else root / "scripts" / "server.local.ps1"
+    )
+    config = load_local_server_config(config_path)
     environment = os.environ.copy()
     environment.update(
         {
