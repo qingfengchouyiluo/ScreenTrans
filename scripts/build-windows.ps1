@@ -352,6 +352,7 @@ $ErrorActionPreference = "Continue"
 $PackageRoot = $PSScriptRoot
 $ClientExe = Join-Path $PackageRoot "ScreenTrans.exe"
 $BackendExe = Join-Path $PackageRoot "ScreenTransBackend.exe"
+$LauncherExe = Join-Path $PackageRoot "ScreenTransLauncher.exe"
 $Launcher = Join-Path $PackageRoot "Start ScreenTrans.bat"
 $Readme = Join-Path $PackageRoot "README.txt"
 $TrialGuide = Join-Path $PackageRoot "TRIAL-GUIDE.txt"
@@ -389,6 +390,7 @@ Write-Host ("Package: {0}" -f $PackageRoot)
 
 Test-RequiredFile -Path $ClientExe -Label "client executable"
 Test-RequiredFile -Path $BackendExe -Label "backend executable"
+Test-RequiredFile -Path $LauncherExe -Label "launcher executable"
 Test-RequiredFile -Path $Launcher -Label "launcher"
 Test-RequiredFile -Path $Readme -Label "README"
 Test-RequiredFile -Path $TrialGuide -Label "trial guide"
@@ -516,6 +518,7 @@ function Write-ReleaseManifest {
         built_at_utc = (Get-Date).ToUniversalTime().ToString("o")
         package = "ScreenTrans-portable"
         files = @(
+            New-ReleaseFileEntry -PackageRoot $PackageDir -RelativePath "ScreenTransLauncher.exe"
             New-ReleaseFileEntry -PackageRoot $PackageDir -RelativePath "ScreenTrans.exe"
             New-ReleaseFileEntry -PackageRoot $PackageDir -RelativePath "ScreenTransBackend.exe"
             New-ReleaseFileEntry -PackageRoot $PackageDir -RelativePath "Start ScreenTrans.bat"
@@ -648,6 +651,7 @@ function Invoke-PyInstaller {
 if ($DryRun) {
     Write-Host "DryRun: would build ScreenTrans.exe"
     Write-Host "DryRun: would build ScreenTransBackend.exe"
+    Write-Host "DryRun: would build ScreenTransLauncher.exe"
     Write-Host "DryRun: would write start-packaged.ps1"
     Write-Host "DryRun: would write Start ScreenTrans.bat"
     Write-Host "DryRun: would write diagnose.ps1"
@@ -699,6 +703,12 @@ Invoke-PyInstaller `
         "uvicorn.lifespan.on"
     )
 
+Invoke-PyInstaller `
+    -Name "ScreenTransLauncher" `
+    -Entry "client\app\packaged_launcher.py" `
+    -Windowed `
+    -Icon $ClientIcon
+
 Write-PackagedLauncher -Path (Join-Path $PackageDir "start-packaged.ps1")
 Write-BatchLauncher -Path (Join-Path $PackageDir "Start ScreenTrans.bat")
 Write-DiagnosticsScript -Path (Join-Path $PackageDir "diagnose.ps1")
@@ -713,4 +723,4 @@ Write-Host ("Built package: {0}" -f $RelativePackageDir)
 Write-Host ("Built portable package: {0}" -f $RelativePortableDir)
 Write-Host ("Built portable zip: {0}" -f $RelativePortableZip)
 Write-Host ("Built portable zip SHA256: {0}" -f $RelativePortableZipSha256)
-Write-Host "Use Start ScreenTrans.bat for normal startup."
+Write-Host "Use ScreenTransLauncher.exe for normal startup. Start ScreenTrans.bat is kept as a fallback."

@@ -18,6 +18,7 @@ def test_build_windows_dry_run_reports_expected_artifacts():
     assert result.returncode == 0
     assert "DryRun: would build ScreenTrans.exe" in result.stdout
     assert "DryRun: would build ScreenTransBackend.exe" in result.stdout
+    assert "DryRun: would build ScreenTransLauncher.exe" in result.stdout
     assert "DryRun: would write start-packaged.ps1" in result.stdout
     assert "DryRun: would write Start ScreenTrans.bat" in result.stdout
     assert "DryRun: would write diagnose.ps1" in result.stdout
@@ -66,6 +67,7 @@ def test_build_windows_script_creates_portable_release_artifacts():
     assert "ScreenTrans-portable" in content
     assert "ScreenTrans-portable.zip" in content
     assert "ScreenTrans-portable.zip.sha256" in content
+    assert "ScreenTransLauncher.exe" in content
     assert "Start ScreenTrans.bat" in content
     assert "Run Diagnostics.bat" in content
     assert "diagnose.ps1" in content
@@ -100,6 +102,7 @@ def test_build_windows_script_writes_release_version_manifest():
     assert "Write-ReleaseManifest" in content
     assert "built_at_utc" in content
     assert "sha256" in content
+    assert "ScreenTransLauncher.exe" in content
     assert "ScreenTransBackend.exe" in content
 
 
@@ -109,6 +112,7 @@ def test_build_windows_script_writes_diagnostics_entrypoints():
     assert "Write-DiagnosticsScript" in content
     assert "Write-DiagnosticsBatchLauncher" in content
     assert "ScreenTrans diagnostics" in content
+    assert "launcher executable" in content
     assert "client smoke test" in content
     assert "backend smoke test" in content
     assert "running backend health" in content
@@ -154,8 +158,10 @@ def test_packaged_launcher_restarts_stale_screentrans_backend():
 def test_portable_readme_uses_current_launcher_names():
     content = PORTABLE_README.read_text(encoding="utf-8")
 
+    assert "ScreenTransLauncher.exe" in content
     assert "Start ScreenTrans.bat" in content
     assert "ScreenTrans.exe" in content
+    assert "优先双击 ScreenTransLauncher.exe" in content
     assert "Start Screenshot Translator.bat" not in content
     assert "ScreenshotTranslator.exe" not in content
 
@@ -184,6 +190,7 @@ def test_trial_guide_is_plain_user_facing_and_secret_free():
     assert "RELEASE-MANIFEST.json" in content
 
     assert "ScreenTrans 试用说明" in content
+    assert "ScreenTransLauncher.exe" in content
     assert "双击 Start ScreenTrans.bat" in content
     assert "F1" in content
     assert "F2" in content
@@ -222,6 +229,7 @@ def test_verify_release_script_checks_zip_hash_and_entries():
     assert "Assert-ZipContains" in content
     assert "Assert-ZipDoesNotContain" in content
     assert "server.local.ps1" in content
+    assert "ScreenTransLauncher.exe" in content
     assert "Run Diagnostics.bat" in content
 
 

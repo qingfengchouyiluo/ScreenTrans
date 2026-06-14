@@ -81,6 +81,7 @@ if ($DryRun) {
 
 $ClientExe = Join-Path $PackageRoot 'ScreenTrans.exe'
 $BackendExe = Join-Path $PackageRoot 'ScreenTransBackend.exe'
+$LauncherExe = Join-Path $PackageRoot 'ScreenTransLauncher.exe'
 $BatchLauncher = Join-Path $PackageRoot 'Start ScreenTrans.bat'
 $DiagnosticsBatchLauncher = Join-Path $PackageRoot 'Run Diagnostics.bat'
 $PowerShellLauncher = Join-Path $PackageRoot 'start-packaged.ps1'
@@ -93,6 +94,7 @@ $LocalConfig = Join-Path $PackageRoot 'scripts\server.local.ps1'
 Assert-Exists -Path $PackageRoot -Label 'portable package directory'
 Assert-Exists -Path $ClientExe -Label 'client executable'
 Assert-Exists -Path $BackendExe -Label 'backend executable'
+Assert-Exists -Path $LauncherExe -Label 'launcher executable'
 Assert-Exists -Path $BatchLauncher -Label 'batch launcher'
 Assert-Exists -Path $DiagnosticsBatchLauncher -Label 'diagnostics batch launcher'
 Assert-Exists -Path $PowerShellLauncher -Label 'PowerShell launcher'
@@ -126,6 +128,7 @@ finally {
 }
 Assert-ZipContains -Entries $ZipEntries -LeafName 'ScreenTrans.exe'
 Assert-ZipContains -Entries $ZipEntries -LeafName 'ScreenTransBackend.exe'
+Assert-ZipContains -Entries $ZipEntries -LeafName 'ScreenTransLauncher.exe'
 Assert-ZipContains -Entries $ZipEntries -LeafName 'Start ScreenTrans.bat'
 Assert-ZipContains -Entries $ZipEntries -LeafName 'Run Diagnostics.bat'
 Assert-ZipContains -Entries $ZipEntries -LeafName 'diagnose.ps1'
@@ -148,12 +151,14 @@ Assert-TextDoesNotContain -Text $DiagnosticsText -Unexpected $ForbiddenKeyPrefix
 
 $ReadmeText = Get-Content -Raw -Encoding UTF8 -Path $Readme
 Assert-TextContains -Text $ReadmeText -Expected 'Start ScreenTrans.bat' -Label 'README.txt'
+Assert-TextContains -Text $ReadmeText -Expected 'ScreenTransLauncher.exe' -Label 'README.txt'
 Assert-TextContains -Text $ReadmeText -Expected 'ScreenTrans.exe' -Label 'README.txt'
 Assert-TextContains -Text $ReadmeText -Expected 'API Key' -Label 'README.txt'
 Assert-TextContains -Text $ReadmeText -Expected 'server.local.ps1' -Label 'README.txt'
 
 $TrialGuideText = Get-Content -Raw -Encoding UTF8 -Path $TrialGuide
 Assert-TextContains -Text $TrialGuideText -Expected 'ScreenTrans' -Label 'TRIAL-GUIDE.txt'
+Assert-TextContains -Text $TrialGuideText -Expected 'ScreenTransLauncher.exe' -Label 'TRIAL-GUIDE.txt'
 Assert-TextContains -Text $TrialGuideText -Expected 'Start ScreenTrans.bat' -Label 'TRIAL-GUIDE.txt'
 Assert-TextContains -Text $TrialGuideText -Expected 'API Key' -Label 'TRIAL-GUIDE.txt'
 Assert-TextContains -Text $TrialGuideText -Expected 'F1' -Label 'TRIAL-GUIDE.txt'
@@ -163,6 +168,7 @@ Assert-TextDoesNotContain -Text $TrialGuideText -Unexpected $ForbiddenKeyPrefix 
 
 $ManifestText = Get-Content -Raw -Encoding UTF8 -Path $ReleaseManifest
 $ManifestPayload = $ManifestText | ConvertFrom-Json
+Assert-TextContains -Text $ManifestText -Expected 'ScreenTransLauncher.exe' -Label 'RELEASE-MANIFEST.json'
 Assert-TextContains -Text $ManifestText -Expected 'ScreenTrans.exe' -Label 'RELEASE-MANIFEST.json'
 Assert-TextContains -Text $ManifestText -Expected 'ScreenTransBackend.exe' -Label 'RELEASE-MANIFEST.json'
 Assert-TextDoesNotContain -Text $ManifestText -Unexpected $ForbiddenApiKeyName -Label 'RELEASE-MANIFEST.json'
@@ -180,6 +186,7 @@ foreach ($FileEntry in $ManifestPayload.files) {
 }
 
 if (-not $SkipExeSmoke) {
+    Invoke-ExecutableSmokeTest -FilePath $LauncherExe -Label 'Launcher executable'
     Invoke-ExecutableSmokeTest -FilePath $ClientExe -Label 'Client executable'
     Invoke-ExecutableSmokeTest -FilePath $BackendExe -Label 'Backend executable'
 }

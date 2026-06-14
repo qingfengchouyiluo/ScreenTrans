@@ -2,17 +2,18 @@ ScreenTrans 试用说明
 
 一、启动
 1. 解压整个 ScreenTrans-portable 文件夹。
-2. 双击 Start ScreenTrans.bat。
-3. 不要只单独拖出 ScreenTrans.exe 使用，因为后端服务也需要一起启动。
-4. 如果启动或翻译不正常，可以先双击 Run Diagnostics.bat 做一次本地自检。
-5. RELEASE-MANIFEST.json 记录当前发布包版本、构建时间和关键文件列表，排查问题时可以一起发给开发者。
+2. 双击 ScreenTransLauncher.exe。
+3. 如果 EXE 启动器无法运行，再双击 Start ScreenTrans.bat。
+4. 不要只单独拖出 ScreenTrans.exe 使用，因为后端服务也需要一起启动。
+5. 如果启动或翻译不正常，可以先双击 Run Diagnostics.bat 做一次本地自检。
+6. RELEASE-MANIFEST.json 记录当前发布包版本、构建时间和关键文件列表，排查问题时可以一起发给开发者。
 
 二、配置 API
 1. 打开软件后进入“设置”。
 2. 在“API 配置”里选择 OpenAI 兼容。
 3. 填写 Base URL、API Key、视觉模型。
 4. 如果使用 OCR 快速模式，建议再填写一个更快的文本翻译模型。
-5. 点击“保存 API 配置”，然后点击“测试 API”。
+5. 点击“保存 API 配置”，确认设置页显示保存成功，然后点击“测试 API”。
 6. API Key 只保存在你电脑本地的 scripts\server.local.ps1，不要把这个文件发给别人。
 
 三、截图和翻译
@@ -30,7 +31,7 @@ ScreenTrans 试用说明
 4. 最小化或隐藏主窗口后，可以右键系统托盘里的 ScreenTrans 图标继续截图、贴图、翻译。
 
 五、出问题时
-1. 先确认是通过 Start ScreenTrans.bat 启动。
+1. 先确认是通过 ScreenTransLauncher.exe 或 Start ScreenTrans.bat 启动。
 2. 双击 Run Diagnostics.bat，查看是否缺少文件、客户端/后端 smoke test 是否通过、后端健康状态是否正常。
 3. 在“设置”里点击“测试后端”和“测试 API”。
 4. 如果还是不行，点击“复制诊断信息”，把复制出来的内容和 RELEASE-MANIFEST.json 一起发给开发者。
