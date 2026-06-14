@@ -74,6 +74,11 @@ def load_screentrans_icon() -> QIcon:
     return QIcon()
 
 
+class NoWheelComboBox(QComboBox):
+    def wheelEvent(self, event) -> None:
+        event.ignore()
+
+
 class ClientMainWindow(QMainWindow):
     target_language_changed = Signal(str)
     translation_mode_changed = Signal(str)
@@ -107,7 +112,7 @@ class ClientMainWindow(QMainWindow):
         self.setup_status_label.setWordWrap(True)
         self.setup_status_label.setAlignment(Qt.AlignmentFlag.AlignLeft)
 
-        self.target_language_combo = QComboBox()
+        self.target_language_combo = NoWheelComboBox()
         for code, label in TARGET_LANGUAGE_OPTIONS.items():
             self.target_language_combo.addItem(f"{label} ({code})", code)
 
@@ -118,7 +123,7 @@ class ClientMainWindow(QMainWindow):
             self._target_language_index_changed
         )
 
-        self.translation_mode_combo = QComboBox()
+        self.translation_mode_combo = NoWheelComboBox()
         for mode, label in TRANSLATION_MODE_OPTIONS.items():
             self.translation_mode_combo.addItem(f"{label} ({mode})", mode)
         mode_index = self.translation_mode_combo.findData(config.translation_mode)
@@ -128,7 +133,7 @@ class ClientMainWindow(QMainWindow):
             self._translation_mode_index_changed
         )
 
-        self.translation_speed_combo = QComboBox()
+        self.translation_speed_combo = NoWheelComboBox()
         for speed, label in TRANSLATION_SPEED_OPTIONS.items():
             self.translation_speed_combo.addItem(f"{label} ({speed})", speed)
         speed_index = self.translation_speed_combo.findData(config.translation_speed)
@@ -189,7 +194,7 @@ class ClientMainWindow(QMainWindow):
         self.hotkey_group.setObjectName("SectionGroup")
         self.hotkey_group.setLayout(hotkey_layout)
 
-        self.api_provider_combo = QComboBox()
+        self.api_provider_combo = NoWheelComboBox()
         for provider, label in [
             ("mock", "模拟"),
             ("openai_compatible", "OpenAI 兼容"),
@@ -650,7 +655,7 @@ class ClientMainWindow(QMainWindow):
         self.translation_speed_changed.emit(self.current_translation_speed())
 
     def _create_hotkey_combo(self, selected_hotkey: str) -> QComboBox:
-        combo = QComboBox()
+        combo = NoWheelComboBox()
         for hotkey in SUPPORTED_FUNCTION_HOTKEYS:
             combo.addItem(hotkey, hotkey)
         self._set_hotkey_combo_value(combo, selected_hotkey)

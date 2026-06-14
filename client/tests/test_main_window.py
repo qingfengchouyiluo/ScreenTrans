@@ -6,6 +6,7 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
+    QComboBox,
     QGroupBox,
     QLineEdit,
     QPushButton,
@@ -79,6 +80,53 @@ def test_main_window_exposes_language_and_backend_status_controls(tmp_path):
         assert window.api_text_model_edit.text() == "test-text-model"
         assert window.api_key_edit.echoMode() == QLineEdit.EchoMode.Password
         assert window.setup_status_label.text() == "正在检查后端和 API 配置..."
+    finally:
+        window.close()
+        app.processEvents()
+
+
+def test_settings_combo_boxes_ignore_mouse_wheel(tmp_path):
+    app = QApplication.instance() or QApplication([])
+    config = ClientConfig(
+        app_name="ScreenTrans",
+        app_version="0.2.0-rc1",
+        backend_url="http://127.0.0.1:8000",
+        target_language="zh-CN",
+        settings_path=Path(tmp_path / "settings.json"),
+        local_server_config_path=Path(tmp_path / "server.local.ps1"),
+        local_server_config=LocalServerConfig(),
+        help_readme_path=Path(tmp_path / "README.txt"),
+    )
+    window = ClientMainWindow(config)
+
+    class FakeWheelEvent:
+        def __init__(self) -> None:
+            self.ignored = False
+
+        def ignore(self) -> None:
+            self.ignored = True
+
+    try:
+        combo_boxes = [
+            window.target_language_combo,
+            window.translation_mode_combo,
+            window.translation_speed_combo,
+            window.capture_hotkey_combo,
+            window.pin_hotkey_combo,
+            window.translate_hotkey_combo,
+            window.api_provider_combo,
+        ]
+
+        assert all(isinstance(combo, QComboBox) for combo in combo_boxes)
+
+        for combo in combo_boxes:
+            combo.setCurrentIndex(0)
+            event = FakeWheelEvent()
+
+            combo.wheelEvent(event)
+
+            assert event.ignored is True
+            assert combo.currentIndex() == 0
     finally:
         window.close()
         app.processEvents()
