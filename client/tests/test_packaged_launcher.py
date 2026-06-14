@@ -1,58 +1,60 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 from client.app import packaged_launcher
 
 
-def test_packaged_launcher_invokes_start_packaged_script(tmp_path):
+def test_packaged_launcher_opens_batch_launcher_through_shell(tmp_path):
     script = tmp_path / "start-packaged.ps1"
+    batch = tmp_path / "Start ScreenTrans.bat"
     script.write_text("Write-Host 'start'", encoding="utf-8")
-    calls: list[tuple[list[str], dict[str, object]]] = []
+    batch.write_text("@echo off", encoding="utf-8")
+    opened: list[tuple[object, object]] = []
 
-    def fake_start_process(
-        command: list[str],
-        **kwargs: object,
+    def fake_shell_open(
+        file_path: object,
+        working_directory: object,
     ) -> None:
-        calls.append((command, kwargs))
+        opened.append((file_path, working_directory))
 
     exit_code = packaged_launcher.launch_packaged_app(
         package_root=tmp_path,
-        powershell_path="powershell.exe",
-        start_process=fake_start_process,
+        shell_open=fake_shell_open,
     )
 
     assert exit_code == 0
-    assert calls == [
-        (
-            [
-                "powershell.exe",
-                "-NoProfile",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-File",
-                str(script),
-            ],
-            {
-                "cwd": str(tmp_path),
-                "creationflags": packaged_launcher.windows_no_window_flag(),
-            },
-        )
-    ]
+    assert opened == [(batch, tmp_path)]
 
 
-def test_packaged_launcher_returns_error_when_script_is_missing(tmp_path):
+def test_packaged_launcher_returns_error_when_batch_launcher_is_missing(tmp_path):
     messages: list[str] = []
 
     exit_code = packaged_launcher.launch_packaged_app(
         package_root=tmp_path,
-        powershell_path="powershell.exe",
-        start_process=lambda _command, **_kwargs: None,
+        shell_open=lambda _file_path, _working_directory: None,
         message_sink=messages.append,
     )
 
     assert exit_code == 1
-    assert "start-packaged.ps1" in messages[0]
+    assert "Start ScreenTrans.bat" in messages[0]
+
+
+def test_packaged_launcher_reports_shell_open_failure(tmp_path):
+    batch = tmp_path / "Start ScreenTrans.bat"
+    batch.write_text("@echo off", encoding="utf-8")
+    messages: list[str] = []
+
+    def fake_shell_open(_file_path: object, _working_directory: object) -> None:
+        raise PermissionError("access denied")
+
+    exit_code = packaged_launcher.launch_packaged_app(
+        package_root=tmp_path,
+        shell_open=fake_shell_open,
+        message_sink=messages.append,
+    )
+
+    assert exit_code == 1
+    assert "无法启动 ScreenTrans" in messages[0]
+    assert "access denied" in messages[0]
 
 
 def test_packaged_launcher_smoke_test_reports_ready(capsys):

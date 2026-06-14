@@ -2,13 +2,12 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 from typing import Callable
 
 
-StartProcess = Callable[..., object]
+ShellOpen = Callable[[Path, Path], None]
 MessageSink = Callable[[str], None]
 
 
@@ -23,45 +22,51 @@ def windows_no_window_flag() -> int:
     return int(getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
-def find_powershell() -> str | None:
-    return shutil.which("powershell") or shutil.which("pwsh")
-
-
 def launch_packaged_app(
     *,
     package_root: Path | None = None,
-    powershell_path: str | None = None,
-    start_process: StartProcess | None = None,
+    shell_open: ShellOpen | None = None,
     message_sink: MessageSink | None = None,
 ) -> int:
     root = package_root or package_root_from_runtime()
-    script = root / "start-packaged.ps1"
+    batch_launcher = root / "Start ScreenTrans.bat"
     sink = message_sink or _show_error_message
 
-    if not script.exists():
-        sink(f"未找到启动脚本：{script}")
+    if not batch_launcher.exists():
+        sink(f"未找到启动入口：{batch_launcher}")
         return 1
 
-    powershell = powershell_path or find_powershell()
-    if not powershell:
-        sink("未找到 PowerShell，无法启动 ScreenTrans。")
+    opener = shell_open or shell_open_file
+    try:
+        opener(batch_launcher, root)
+    except Exception as exc:
+        sink(f"无法启动 ScreenTrans：{exc}")
         return 1
 
-    command = [
-        powershell,
-        "-NoProfile",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-File",
-        str(script),
-    ]
-    process_starter = start_process or subprocess.Popen
-    process_starter(
-        command,
-        cwd=str(root),
-        creationflags=windows_no_window_flag(),
-    )
     return 0
+
+
+def shell_open_file(file_path: Path, working_directory: Path) -> None:
+    if sys.platform == "win32":
+        _windows_shell_execute(file_path, working_directory)
+        return
+
+    subprocess.Popen([str(file_path)], cwd=str(working_directory))
+
+
+def _windows_shell_execute(file_path: Path, working_directory: Path) -> None:
+    import ctypes
+
+    result = ctypes.windll.shell32.ShellExecuteW(
+        None,
+        "open",
+        str(file_path),
+        None,
+        str(working_directory),
+        1,
+    )
+    if int(result) <= 32:
+        raise OSError(f"ShellExecuteW failed with code {int(result)}")
 
 
 def run_smoke_test() -> int:

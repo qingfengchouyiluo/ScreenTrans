@@ -3,7 +3,7 @@ ScreenTrans Windows 便携版使用说明
 一、启动软件
 1. 解压整个文件夹，不要只单独拿出 exe。
 2. 优先双击 ScreenTransLauncher.exe，这是普通用户推荐入口。
-3. ScreenTransLauncher.exe 会调用同目录的 start-packaged.ps1，先检查本机 8000 端口的后端服务；如果后端没有运行，会自动启动后端，然后启动客户端。
+3. ScreenTransLauncher.exe 会调用同目录的 Start ScreenTrans.bat；这个备用启动脚本会先检查本机 8000 端口的后端服务，如果后端没有运行，会自动启动后端，然后启动客户端。
 4. Start ScreenTrans.bat 保留为备用入口；如果 EXE 启动器被杀毒软件误拦截，可以双击 Start ScreenTrans.bat。
 5. 不要只双击 ScreenTrans.exe，因为它只打开客户端，后端服务可能没有一起启动。
 6. 如果检测到旧的 ScreenTrans 后端配置和当前本地 API 配置不一致，启动脚本会自动重启 ScreenTrans 后端。
