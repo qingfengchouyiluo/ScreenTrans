@@ -44,6 +44,9 @@ HOTKEY_ACTION_LABELS = {
     HotkeyAction.TRANSLATE: "翻译",
 }
 
+STARTUP_BACKEND_HEALTH_RETRY_COUNT = 10
+STARTUP_BACKEND_HEALTH_RETRY_INTERVAL_MS = 1000
+
 
 def configure_logging() -> None:
     logging.basicConfig(
@@ -204,13 +207,13 @@ def run_app() -> int:
         label = TRANSLATION_SPEED_OPTIONS.get(translation_speed, translation_speed)
         window.record_system_message(f"速度策略已保存：{label} ({translation_speed})。")
 
-    def refresh_backend_health() -> None:
+    def refresh_backend_health() -> bool:
         try:
             health = translation_client.get_backend_health()
         except Exception as exc:
             window.set_backend_unavailable()
             window.record_system_message(f"后端状态不可用：{exc}")
-            return
+            return False
 
         window.set_backend_health(health)
         real_api = "是" if health.real_api else "否"
@@ -222,6 +225,21 @@ def run_app() -> int:
             f"文本模型={health.openai_compatible_effective_text_model or '无'}；"
             f"文本超时={health.openai_compatible_text_timeout_seconds:g} 秒；"
             f"文本重试={'开启' if health.openai_compatible_text_retry_enabled else '关闭'}。"
+        )
+        return True
+
+    def refresh_backend_health_with_startup_retry(
+        attempts_remaining: int = STARTUP_BACKEND_HEALTH_RETRY_COUNT,
+    ) -> None:
+        if refresh_backend_health():
+            return
+
+        if attempts_remaining <= 0:
+            return
+
+        QTimer.singleShot(
+            STARTUP_BACKEND_HEALTH_RETRY_INTERVAL_MS,
+            lambda: refresh_backend_health_with_startup_retry(attempts_remaining - 1),
         )
 
     def handle_provider_check() -> None:
@@ -430,7 +448,7 @@ def run_app() -> int:
         tray.show()
 
     window.show()
-    QTimer.singleShot(0, refresh_backend_health)
+    QTimer.singleShot(0, refresh_backend_health_with_startup_retry)
     exit_code = app.exec()
     instance_lock.release()
     return exit_code

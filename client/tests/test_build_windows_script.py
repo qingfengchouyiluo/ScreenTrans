@@ -155,6 +155,20 @@ def test_packaged_launcher_restarts_stale_screentrans_backend():
     assert "OPENAI_COMPATIBLE_TEXT_RETRY" in content
 
 
+def test_packaged_launcher_starts_client_without_waiting_for_backend_ready():
+    content = SCRIPT.read_text(encoding="utf-8")
+
+    assert "Start-PackagedBackend -WaitForReady:$false" in content
+    assert "AddSeconds(20)" not in content
+    assert "Start-Client" in content
+    assert content.index("function Start-Client") < content.index(
+        "if (Test-Path $LocalConfig)"
+    )
+    assert content.index("Start-Client") < content.rindex(
+        "Start-PackagedBackend -WaitForReady:$false"
+    )
+
+
 def test_portable_readme_uses_current_launcher_names():
     content = PORTABLE_README.read_text(encoding="utf-8")
 

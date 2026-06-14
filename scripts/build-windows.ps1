@@ -238,6 +238,8 @@ function Get-BackendListenerProcessId {
 }
 
 function Start-PackagedBackend {
+    param([bool]$WaitForReady = $true)
+
     Write-Host ("Starting backend: {0}" -f $BackendUrl)
     $BackendArguments = @(
         "--host",
@@ -247,7 +249,12 @@ function Start-PackagedBackend {
     )
     Start-Process -FilePath $BackendExe -ArgumentList $BackendArguments -WindowStyle Hidden -WorkingDirectory $PackageRoot
 
-    $Deadline = (Get-Date).AddSeconds(20)
+    if (-not $WaitForReady) {
+        Write-Host "Backend is starting in the background."
+        return
+    }
+
+    $Deadline = (Get-Date).AddSeconds(3)
     while ((Get-Date) -lt $Deadline) {
         if (Test-TcpPortOpen -HostName $BackendHost -Port $BackendPort) {
             Write-Host ("Backend is ready: {0}" -f $BackendUrl)
@@ -258,6 +265,11 @@ function Start-PackagedBackend {
     }
 
     Write-Host "Backend startup timed out. The client will still start."
+}
+
+function Start-Client {
+    Write-Host "Starting client."
+    Start-Process -FilePath $ClientExe -WorkingDirectory $PackageRoot
 }
 
 function Restart-ExistingScreenTransBackend {
@@ -289,24 +301,23 @@ if (Test-Path $LocalConfig) {
     Write-Host "Loaded local server config."
 }
 
+Start-Client
+
 if (Test-TcpPortOpen -HostName $BackendHost -Port $BackendPort) {
     $Health = Get-BackendHealth
     if (Test-BackendMatchesLocalConfig -Health $Health) {
         Write-Host ("Backend is already running: {0}" -f $BackendUrl)
     }
     elseif (Restart-ExistingScreenTransBackend -Health $Health) {
-        Start-PackagedBackend
+        Start-PackagedBackend -WaitForReady:$false
     }
     else {
         Write-Host "Existing backend was not restarted. The client will start, but translation may still use the old provider."
     }
 }
 else {
-    Start-PackagedBackend
+    Start-PackagedBackend -WaitForReady:$false
 }
-
-Write-Host "Starting client."
-Start-Process -FilePath $ClientExe -WorkingDirectory $PackageRoot
 '@
 
     Set-Content -Path $Path -Value $Launcher -Encoding UTF8
